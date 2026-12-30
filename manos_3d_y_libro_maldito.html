@@ -1,0 +1,2818 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Manos 3D y Libro Maldito</title>
+    <!-- Three.js vía CDN (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        html, body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            touch-action: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: pointer;
+        }
+
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 6px;
+            height: 6px;
+            margin-left: -3px;
+            margin-top: -3px;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 255, 0.55);
+            box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+            pointer-events: none;
+            z-index: 10;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+
+        #crosshair.active-grab {
+            transform: scale(1.4);
+            background-color: rgba(255, 220, 175, 0.9);
+        }
+
+        #startPrompt {
+            position: fixed;
+            bottom: 32px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(20, 20, 20, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: rgba(255, 255, 255, 0.9);
+            padding: 12px 22px;
+            border-radius: 999px;
+            font-size: 13px;
+            letter-spacing: 0.3px;
+            backdrop-filter: blur(8px);
+            pointer-events: none;
+            z-index: 20;
+            text-align: center;
+            transition: opacity 0.35s ease;
+        }
+
+        #hud {
+            position: fixed;
+            top: 16px;
+            left: 18px;
+            color: rgba(255, 255, 255, 0.55);
+            font-size: 12px;
+            line-height: 1.6;
+            pointer-events: none;
+            z-index: 15;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        #hud.visible {
+            opacity: 1;
+        }
+
+        #hud strong {
+            color: rgba(255, 255, 255, 0.88);
+            font-weight: 600;
+        }
+
+        #whiteoutOverlay {
+            position: fixed;
+            inset: 0;
+            background-color: #ffffff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 50;
+            transition: opacity 0.25s linear;
+        }
+
+        /* Viñeta/oscuridad que se cierra poco a poco al final de la escena del coche */
+        #blackoutVignette {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, rgba(0,0,0,0) 35%, rgba(0,0,0,1) 80%);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 55;
+        }
+
+        /* Subtítulos para el diálogo del chofer */
+        #subtitleBox {
+            position: fixed;
+            bottom: 42px;
+            left: 50%;
+            transform: translateX(-50%);
+            max-width: 80vw;
+            background: rgba(8, 8, 10, 0.78);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: rgba(255, 255, 255, 0.94);
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-size: 16px;
+            line-height: 1.45;
+            text-align: center;
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+            z-index: 60;
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        /* Contador de 20 segundos para agarrar el teléfono */
+        #missionHUD {
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            background: rgba(18, 6, 6, 0.82);
+            border: 1px solid rgba(255, 90, 40, 0.55);
+            color: #ffe8d6;
+            padding: 12px 20px;
+            border-radius: 12px;
+            text-align: right;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+            z-index: 65;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+        }
+
+        #missionHUD.visible {
+            opacity: 1;
+        }
+
+        #missionHUD .label {
+            font-size: 11px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: #ff9f66;
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        #missionHUD .timer {
+            font-size: 32px;
+            font-weight: 700;
+            color: #ff4520;
+            text-shadow: 0 0 12px rgba(255, 69, 32, 0.65);
+        }
+
+        #interactPrompt {
+            position: fixed;
+            bottom: 86px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 18, 22, 0.86);
+            border: 1px solid rgba(120, 200, 255, 0.5);
+            color: #e8f5ff;
+            padding: 10px 20px;
+            border-radius: 999px;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 65;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+
+        #interactPrompt.visible {
+            opacity: 1;
+        }
+
+        /* Panel de tareas lógicas para reparar el coche */
+        #tasksPanel {
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            background: rgba(10, 14, 18, 0.84);
+            border: 1px solid rgba(130, 190, 255, 0.35);
+            color: #eaf2ff;
+            padding: 14px 18px;
+            border-radius: 12px;
+            font-size: 13px;
+            line-height: 1.7;
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+            z-index: 65;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+            min-width: 240px;
+        }
+
+        #tasksPanel.visible {
+            opacity: 1;
+        }
+
+        /* Pantalla de lectura de notas y final del Capítulo 1 */
+        #noteOverlay {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(5px);
+            z-index: 80;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease;
+        }
+
+        #noteOverlay.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .note-card {
+            max-width: 520px;
+            width: 88vw;
+            background: #e6dcc8;
+            color: #1f1612;
+            padding: 28px 32px;
+            border-radius: 6px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
+            font-family: Georgia, serif;
+            line-height: 1.65;
+            position: relative;
+        }
+
+        .note-card h3 {
+            font-size: 20px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid rgba(31, 22, 18, 0.25);
+            padding-bottom: 6px;
+        }
+
+        .note-card p {
+            font-size: 15px;
+            margin-bottom: 14px;
+        }
+
+        .note-close {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: #6b2420;
+            text-align: right;
+            margin-top: 8px;
+        }
+
+        #chapterEndScreen {
+            position: fixed;
+            inset: 0;
+            background: #000000;
+            color: #f5f5f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 90;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 1.6s ease;
+            text-align: center;
+            padding: 24px;
+        }
+
+        #chapterEndScreen.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        #chapterEndScreen h1 {
+            font-size: 38px;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+            color: #d93829;
+            margin-bottom: 12px;
+            text-shadow: 0 0 20px rgba(217, 56, 41, 0.45);
+        }
+
+        #chapterEndScreen p {
+            font-size: 16px;
+            color: rgba(255, 255, 255, 0.72);
+            max-width: 480px;
+            line-height: 1.6;
+        }
+
+        #tasksPanel h4 {
+            font-size: 11px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: #8cc4ff;
+            margin-bottom: 6px;
+        }
+
+        .task-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            opacity: 0.9;
+        }
+
+        .task-item.done {
+            color: #7ee787;
+            text-decoration: line-through;
+            opacity: 0.65;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="whiteoutOverlay"></div>
+    <div id="blackoutVignette"></div>
+    <div id="subtitleBox"></div>
+    <div id="missionHUD">
+        <span class="label">Busca el teléfono antes de que explote</span>
+        <span class="timer" id="timerValue">20.0</span>
+    </div>
+    <div id="tasksPanel">
+        <h4>Tareas para escapar</h4>
+        <div class="task-item" id="taskExt">☐ Buscar extintor</div>
+        <div class="task-item" id="taskFire">☐ Apagar el fuego del capó</div>
+        <div class="task-item" id="taskWrench">☐ Buscar llave inglesa</div>
+        <div class="task-item" id="taskRepair">☐ Reparar el motor</div>
+        <div class="task-item" id="taskEscape">☐ Arrancar el coche e irse</div>
+    </div>
+    <div id="noteOverlay">
+        <div class="note-card">
+            <h3>Expediente #104 — Sin Nombre</h3>
+            <p>Ingresado tras un supuesto accidente en el km 42. No existe registro de llamada a ningún familiar. El teléfono estaba dañado con una sola página guardada: <em>"1#€"&amp;666c"</em>.</p>
+            <p>Si estás leyendo esto, <strong>no confíes en quien te trajo</strong>. La llave de la salida quedó en el escritorio metálico del fondo. Sal antes de que el monitor se detenga.</p>
+            <div class="note-close">Presiona <strong>E</strong> o <strong>Clic</strong> para cerrar</div>
+        </div>
+    </div>
+    <div id="chapterEndScreen">
+        <h1>Fin del Capítulo 1</h1>
+        <p>Lograste abrir la puerta de la sala 104... pero al otro lado solo se escucha el motor de un coche deteniéndose en la oscuridad.</p>
+    </div>
+    <div id="interactPrompt">Clic o <strong>E</strong> para agarrar el teléfono</div>
+    <div id="crosshair"></div>
+
+    <div id="startPrompt">
+        Haz clic para activar la cámara &nbsp;•&nbsp; <strong>WASD:</strong> Moverse &nbsp;•&nbsp; <strong>Clic Izq / Der:</strong> Agarrar &nbsp;•&nbsp; <strong>E / G:</strong> Ambas manos
+    </div>
+
+    <div id="hud">
+        <div><strong>WASD / Flechas:</strong> Moverse</div>
+        <div><strong>Clic Izq:</strong> Mano izquierda (<span id="leftState">abierta</span>)</div>
+        <div><strong>Clic Der:</strong> Mano derecha (<span id="rightState">abierta</span>)</div>
+        <div><strong>E / G:</strong> Ambas manos &nbsp;|&nbsp; <strong>Esc:</strong> Soltar ratón</div>
+    </div>
+
+    <script>
+        /* =========================================================================
+         * 1. REFERENCIAS DOM Y AUDIO PROCEDURAL (HOJAS + VOZ MASCULINA GRAVE)
+         * ========================================================================= */
+        const canvas = document.getElementById('gameCanvas');
+        const crosshair = document.getElementById('crosshair');
+        const startPrompt = document.getElementById('startPrompt');
+        const hud = document.getElementById('hud');
+        const leftStateLabel = document.getElementById('leftState');
+        const rightStateLabel = document.getElementById('rightState');
+        const whiteoutOverlay = document.getElementById('whiteoutOverlay');
+        const blackoutVignette = document.getElementById('blackoutVignette');
+        const subtitleBox = document.getElementById('subtitleBox');
+        const missionHUD = document.getElementById('missionHUD');
+        const timerValue = document.getElementById('timerValue');
+        const interactPrompt = document.getElementById('interactPrompt');
+        const tasksPanel = document.getElementById('tasksPanel');
+        const taskExtEl = document.getElementById('taskExt');
+        const taskFireEl = document.getElementById('taskFire');
+        const taskWrenchEl = document.getElementById('taskWrench');
+        const taskRepairEl = document.getElementById('taskRepair');
+        const taskEscapeEl = document.getElementById('taskEscape');
+        const noteOverlay = document.getElementById('noteOverlay');
+        const chapterEndScreen = document.getElementById('chapterEndScreen');
+
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        // Audio realista de fuego crepitando en el bosque
+        let fireAudioNodes = null;
+        let fireCrackleInterval = null;
+
+        function startFireAudio() {
+            ensureAudio();
+            if (!audioCtx || fireAudioNodes) return;
+
+            const bufferSize = audioCtx.sampleRate * 2;
+            const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * 0.4;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = noiseBuffer;
+            noise.loop = true;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 340;
+
+            const gain = audioCtx.createGain();
+            gain.gain.value = 0.001;
+            gain.gain.linearRampToValueAtTime(0.18, audioCtx.currentTime + 1.2);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+            noise.start();
+
+            // Chispas/crepiteo aleatorio del fuego
+            fireCrackleInterval = setInterval(() => {
+                if (!audioCtx || audioCtx.state !== 'running') return;
+                if (Math.random() > 0.65) {
+                    const now = audioCtx.currentTime;
+                    const cLen = Math.floor(audioCtx.sampleRate * 0.03);
+                    const cBuf = audioCtx.createBuffer(1, cLen, audioCtx.sampleRate);
+                    const cData = cBuf.getChannelData(0);
+                    for (let i = 0; i < cLen; i++) {
+                        cData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (cLen * 0.25));
+                    }
+                    const cSrc = audioCtx.createBufferSource();
+                    cSrc.buffer = cBuf;
+                    const cFilter = audioCtx.createBiquadFilter();
+                    cFilter.type = 'highpass';
+                    cFilter.frequency.value = 1800 + Math.random() * 2200;
+                    const cGain = audioCtx.createGain();
+                    cGain.gain.value = 0.08 + Math.random() * 0.1;
+                    cSrc.connect(cFilter);
+                    cFilter.connect(cGain);
+                    cGain.connect(audioCtx.destination);
+                    cSrc.start(now);
+                }
+            }, 140);
+
+            fireAudioNodes = { noise, gain };
+        }
+
+        function stopFireAudio() {
+            if (fireCrackleInterval) {
+                clearInterval(fireCrackleInterval);
+                fireCrackleInterval = null;
+            }
+            if (fireAudioNodes && audioCtx) {
+                try {
+                    fireAudioNodes.gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                    const n = fireAudioNodes.noise;
+                    setTimeout(() => { try { n.stop(); } catch (e) {} }, 350);
+                } catch (e) {}
+                fireAudioNodes = null;
+            }
+        }
+
+        function playCountdownBeep(urgent) {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            osc.type = urgent ? 'sawtooth' : 'sine';
+            osc.frequency.setValueAtTime(urgent ? 980 : 620, now);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(urgent ? 0.12 : 0.06, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.connect(g);
+            g.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        }
+
+        function playCarExplosionSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+
+            // Impacto sub-grave de explosión
+            const boom = audioCtx.createOscillator();
+            boom.type = 'sawtooth';
+            boom.frequency.setValueAtTime(110, now);
+            boom.frequency.exponentialRampToValueAtTime(22, now + 1.4);
+            const boomGain = audioCtx.createGain();
+            boomGain.gain.setValueAtTime(0.7, now);
+            boomGain.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+            boom.connect(boomGain);
+            boomGain.connect(audioCtx.destination);
+            boom.start(now);
+            boom.stop(now + 1.9);
+
+            // Ruido de onda expansiva
+            const bSize = Math.floor(audioCtx.sampleRate * 2.2);
+            const bBuf = audioCtx.createBuffer(1, bSize, audioCtx.sampleRate);
+            const bData = bBuf.getChannelData(0);
+            for (let i = 0; i < bSize; i++) {
+                bData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bSize * 0.35));
+            }
+            const src = audioCtx.createBufferSource();
+            src.buffer = bBuf;
+            const lp = audioCtx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(900, now);
+            lp.frequency.exponentialRampToValueAtTime(140, now + 2.0);
+            const nGain = audioCtx.createGain();
+            nGain.gain.setValueAtTime(0.65, now);
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
+            src.connect(lp);
+            lp.connect(nGain);
+            nGain.connect(audioCtx.destination);
+            src.start(now);
+        }
+
+        // Sonido del extintor (chorro de gas/espuma)
+        function playExtinguisherSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const len = Math.floor(audioCtx.sampleRate * 1.1);
+            const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+                data[i] = (Math.random() * 2 - 1) * 0.45 * Math.sin((i / len) * Math.PI);
+            }
+            const src = audioCtx.createBufferSource();
+            src.buffer = buf;
+            const bp = audioCtx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(1100, now);
+            bp.Q.setValueAtTime(0.7, now);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.28, now);
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(audioCtx.destination);
+            src.start(now);
+        }
+
+        // Sonido de herramienta/llave reparando el motor
+        function playRepairSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            [0, 0.22, 0.45].forEach((offset) => {
+                const osc = audioCtx.createOscillator();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(520 + Math.random() * 180, now + offset);
+                osc.frequency.exponentialRampToValueAtTime(190, now + offset + 0.08);
+                const g = audioCtx.createGain();
+                g.gain.setValueAtTime(0.18, now + offset);
+                g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.09);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(now + offset);
+                osc.stop(now + offset + 0.1);
+            });
+        }
+
+        // Sonido de motor encendiendo al escapar
+        function playEngineStartSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(48, now);
+            osc.frequency.exponentialRampToValueAtTime(110, now + 0.7);
+            osc.frequency.linearRampToValueAtTime(75, now + 1.6);
+            const lp = audioCtx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.setValueAtTime(240, now);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.32, now + 0.2);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
+            osc.connect(lp);
+            lp.connect(g);
+            g.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 2.3);
+        }
+
+        // Tono de llamada saliente ("tuuu... tuuu...")
+        function playPhoneRingSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const o1 = audioCtx.createOscillator();
+            const o2 = audioCtx.createOscillator();
+            o1.frequency.setValueAtTime(425, now);
+            o2.frequency.setValueAtTime(440, now);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.11, now + 0.04);
+            g.gain.setValueAtTime(0.11, now + 0.85);
+            g.gain.linearRampToValueAtTime(0.001, now + 0.95);
+            o1.connect(g);
+            o2.connect(g);
+            g.connect(audioCtx.destination);
+            o1.start(now);
+            o2.start(now);
+            o1.stop(now + 1.0);
+            o2.stop(now + 1.0);
+        }
+
+        // Sonido de frenos fallando y chillido de llantas
+        function playBrakeFailSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(1650, now);
+            osc.frequency.exponentialRampToValueAtTime(720, now + 0.9);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.14, now + 0.05);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+            osc.connect(g);
+            g.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 1.0);
+        }
+
+        // Monitor cardíaco ("tin... tin... tin...")
+        let heartMonitorInterval = null;
+        function startHeartMonitorSound() {
+            ensureAudio();
+            if (heartMonitorInterval) return;
+            const playBeep = () => {
+                if (!audioCtx || audioCtx.state !== 'running') return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, now);
+                const g = audioCtx.createGain();
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(0.16, now + 0.015);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            };
+            playBeep();
+            heartMonitorInterval = setInterval(playBeep, 1050);
+        }
+
+        function stopHeartMonitorSound() {
+            if (heartMonitorInterval) {
+                clearInterval(heartMonitorInterval);
+                heartMonitorInterval = null;
+            }
+        }
+
+        // Nodos para el sonido largo de suspenso durante el ascenso
+        let suspenseNodes = null;
+
+        function startAscendSuspense() {
+            ensureAudio();
+            if (!audioCtx || suspenseNodes) return;
+
+            const now = audioCtx.currentTime;
+            const duration = 10.0;
+
+            // 1. Sub-grave que sube lentamente en tensión
+            const oscLow = audioCtx.createOscillator();
+            oscLow.type = 'sawtooth';
+            oscLow.frequency.setValueAtTime(38, now);
+            oscLow.frequency.exponentialRampToValueAtTime(115, now + duration);
+
+            // 2. Segunda capa disonante aguda (cuerda/drone de terror)
+            const oscHigh = audioCtx.createOscillator();
+            oscHigh.type = 'triangle';
+            oscHigh.frequency.setValueAtTime(220, now);
+            oscHigh.frequency.exponentialRampToValueAtTime(880, now + duration);
+
+            // Filtro paso bajo que se abre conforme te acercas a la luz
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(140, now);
+            filter.frequency.exponentialRampToValueAtTime(2600, now + duration);
+            filter.Q.setValueAtTime(4.0, now);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.24, now + duration * 0.92);
+            gain.gain.linearRampToValueAtTime(0.32, now + duration);
+
+            oscLow.connect(filter);
+            oscHigh.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            oscLow.start(now);
+            oscHigh.start(now);
+
+            suspenseNodes = { oscLow, oscHigh, gain };
+        }
+
+        function stopAscendSuspense() {
+            if (!suspenseNodes || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            try {
+                suspenseNodes.gain.gain.cancelScheduledValues(now);
+                suspenseNodes.gain.gain.linearRampToValueAtTime(0.001, now + 0.12);
+                const { oscLow, oscHigh } = suspenseNodes;
+                setTimeout(() => {
+                    try { oscLow.stop(); } catch (e) {}
+                    try { oscHigh.stop(); } catch (e) {}
+                }, 180);
+            } catch (e) {}
+            suspenseNodes = null;
+        }
+
+        /**
+         * Zumbido de oído tipo explosión de granada / flashbang en películas
+         */
+        function playFlashbangRinging() {
+            ensureAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+
+            // Impacto sordo inicial (onda expansiva en el tímpano)
+            const boomOsc = audioCtx.createOscillator();
+            boomOsc.type = 'sine';
+            boomOsc.frequency.setValueAtTime(95, now);
+            boomOsc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+
+            const boomGain = audioCtx.createGain();
+            boomGain.gain.setValueAtTime(0.55, now);
+            boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+            boomOsc.connect(boomGain);
+            boomGain.connect(audioCtx.destination);
+            boomOsc.start(now);
+            boomOsc.stop(now + 0.7);
+
+            // Pitido agudo persistente (tinnitus)
+            const ringOsc = audioCtx.createOscillator();
+            ringOsc.type = 'sine';
+            ringOsc.frequency.setValueAtTime(3650, now);
+
+            const ringOsc2 = audioCtx.createOscillator();
+            ringOsc2.type = 'sine';
+            ringOsc2.frequency.setValueAtTime(3662, now);
+
+            const ringGain = audioCtx.createGain();
+            ringGain.gain.setValueAtTime(0.001, now);
+            ringGain.gain.linearRampToValueAtTime(0.22, now + 0.08);
+            ringGain.gain.setValueAtTime(0.20, now + 3.5);
+            ringGain.gain.exponentialRampToValueAtTime(0.0008, now + 9.5);
+
+            ringOsc.connect(ringGain);
+            ringOsc2.connect(ringGain);
+            ringGain.connect(audioCtx.destination);
+
+            ringOsc.start(now);
+            ringOsc2.start(now);
+            ringOsc.stop(now + 9.6);
+            ringOsc2.stop(now + 9.6);
+        }
+
+        // Sonido grave de suspenso cuando el chofer voltea y se cierra la vista
+        let carHorrorNodes = null;
+        function startCarHorrorSuspense() {
+            ensureAudio();
+            if (!audioCtx || carHorrorNodes) return;
+
+            const now = audioCtx.currentTime;
+            const osc1 = audioCtx.createOscillator();
+            osc1.type = 'sawtooth';
+            osc1.frequency.setValueAtTime(42, now);
+            osc1.frequency.linearRampToValueAtTime(28, now + 5.5);
+
+            const osc2 = audioCtx.createOscillator();
+            osc2.type = 'triangle';
+            osc2.frequency.setValueAtTime(63, now);
+            osc2.frequency.linearRampToValueAtTime(145, now + 5.5);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(180, now);
+            filter.frequency.exponentialRampToValueAtTime(950, now + 5.5);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.32, now + 3.8);
+            gain.gain.linearRampToValueAtTime(0.001, now + 6.2);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc1.start(now);
+            osc2.start(now);
+            osc1.stop(now + 6.4);
+            osc2.stop(now + 6.4);
+            carHorrorNodes = { osc1, osc2, gain };
+        }
+
+        function playPageFlipSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            const duration = 0.085 + Math.random() * 0.04;
+            const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+
+            for (let i = 0; i < bufferSize; i++) {
+                const env = Math.sin((i / bufferSize) * Math.PI);
+                data[i] = (Math.random() * 2 - 1) * env * 0.45;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1400 + Math.random() * 900, now);
+            filter.Q.setValueAtTime(1.8, now);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.28, now + duration * 0.25);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            noise.start(now);
+            noise.stop(now + duration);
+        }
+
+        function speakCreepyWhisper(text, onEndCallback) {
+            ensureAudio();
+
+            let droneOsc = null;
+            let droneGain = null;
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                droneOsc = audioCtx.createOscillator();
+                droneOsc.type = 'sawtooth';
+                droneOsc.frequency.setValueAtTime(48, now);
+
+                const lowpass = audioCtx.createBiquadFilter();
+                lowpass.type = 'lowpass';
+                lowpass.frequency.setValueAtTime(170, now);
+
+                droneGain = audioCtx.createGain();
+                droneGain.gain.setValueAtTime(0.001, now);
+                droneGain.gain.linearRampToValueAtTime(0.09, now + 0.6);
+
+                droneOsc.connect(lowpass);
+                lowpass.connect(droneGain);
+                droneGain.connect(audioCtx.destination);
+                droneOsc.start(now);
+            }
+
+            const cleanupDrone = () => {
+                if (droneGain && audioCtx) {
+                    const now = audioCtx.currentTime;
+                    droneGain.gain.cancelScheduledValues(now);
+                    droneGain.gain.linearRampToValueAtTime(0.001, now + 0.9);
+                    setTimeout(() => {
+                        try { droneOsc.stop(); } catch (e) {}
+                    }, 950);
+                }
+            };
+
+            let finished = false;
+            const finishOnce = () => {
+                if (finished) return;
+                finished = true;
+                cleanupDrone();
+                if (typeof onEndCallback === 'function') onEndCallback();
+            };
+
+            if ('speechSynthesis' in window) {
+                try {
+                    window.speechSynthesis.cancel();
+                    const runSpeech = () => {
+                        const utter = new SpeechSynthesisUtterance(text);
+                        utter.lang = 'es-ES';
+                        utter.rate = 0.65;
+                        utter.pitch = 0.05;
+                        utter.volume = 1.0;
+
+                        const voices = window.speechSynthesis.getVoices() || [];
+                        const maleNames = ['jorge', 'diego', 'pablo', 'carlos', 'miguel', 'raúl', 'raul', 'juan', 'alvaro', 'álvaro', 'enrique', 'male', 'hombre', 'david', 'antonio', 'sergio', 'sabina', 'raul', 'alonso'];
+                        const spanishVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('es'));
+                        const preferred = spanishVoices.find(v =>
+                            maleNames.some(n => v.name.toLowerCase().includes(n)) &&
+                            !v.name.toLowerCase().includes('helena') &&
+                            !v.name.toLowerCase().includes('laura') &&
+                            !v.name.toLowerCase().includes('monica') &&
+                            !v.name.toLowerCase().includes('paulina')
+                        ) || spanishVoices[0] || voices[0];
+
+                        if (preferred) utter.voice = preferred;
+                        utter.onend = () => finishOnce();
+                        utter.onerror = () => finishOnce();
+
+                        window.speechSynthesis.speak(utter);
+                    };
+
+                    if (window.speechSynthesis.getVoices().length === 0) {
+                        window.speechSynthesis.onvoiceschanged = () => {
+                            window.speechSynthesis.onvoiceschanged = null;
+                            runSpeech();
+                        };
+                        setTimeout(runSpeech, 180);
+                    } else {
+                        runSpeech();
+                    }
+
+                    setTimeout(finishOnce, 5600);
+                    return;
+                } catch (e) {
+                    setTimeout(finishOnce, 3000);
+                    return;
+                }
+            }
+            setTimeout(finishOnce, 3000);
+        }
+
+        /* =========================================================================
+         * 2. ESCENA THREE.JS, CÁMARA E ILUMINACIÓN
+         * ========================================================================= */
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000);
+
+        const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.05, 120);
+        camera.position.set(0, 1.6, 0);
+        camera.rotation.order = 'YXZ';
+        scene.add(camera);
+
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        const ambientLight = new THREE.AmbientLight(0x282830, 0.85);
+        scene.add(ambientLight);
+
+        const handKeyLight = new THREE.PointLight(0xffe0c0, 0.9, 6);
+        handKeyLight.position.set(0.3, 0.2, 0.2);
+        camera.add(handKeyLight);
+
+        /* =========================================================================
+         * 3. MANOS 3D ARTICULADAS EN PRIMERA PERSONA
+         * ========================================================================= */
+        const skinMat = new THREE.MeshStandardMaterial({
+            color: 0xd9a886,
+            roughness: 0.65,
+            metalness: 0.05
+        });
+
+        function createHand(side) {
+            const sign = side === 'left' ? -1 : 1;
+            const group = new THREE.Group();
+            const basePos = new THREE.Vector3(sign * 0.34, -0.28, -0.52);
+            group.position.copy(basePos);
+            group.rotation.set(0.18, sign * -0.18, sign * -0.1);
+
+            const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.058, 0.34, 12), skinMat);
+            forearm.rotation.x = Math.PI / 2;
+            forearm.position.set(0, -0.02, 0.22);
+            group.add(forearm);
+
+            const palm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.125), skinMat);
+            group.add(palm);
+
+            const fingers = [];
+            const fingerSpecs = [
+                { x: sign * -0.058, z: -0.015, len: 0.068, rotZ: sign * 0.45, isThumb: true },
+                { x: sign * -0.038, z: -0.068, len: 0.088 },
+                { x: 0, z: -0.072, len: 0.095 },
+                { x: sign * 0.032, z: -0.068, len: 0.086 },
+                { x: sign * 0.055, z: -0.056, len: 0.07 }
+            ];
+
+            fingerSpecs.forEach((spec) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(spec.x, 0.004, spec.z);
+                if (spec.rotZ) pivot.rotation.z = spec.rotZ;
+
+                const seg1 = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, spec.len * 0.55), skinMat);
+                seg1.position.set(0, 0, -spec.len * 0.275);
+                pivot.add(seg1);
+
+                const midPivot = new THREE.Group();
+                midPivot.position.set(0, 0, -spec.len * 0.55);
+
+                const seg2 = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.019, spec.len * 0.48), skinMat);
+                seg2.position.set(0, 0, -spec.len * 0.24);
+                midPivot.add(seg2);
+
+                pivot.add(midPivot);
+                group.add(pivot);
+                fingers.push({ pivot, midPivot, isThumb: !!spec.isThumb });
+            });
+
+            camera.add(group);
+            return { group, basePos, fingers, grabbing: false, curl: 0, targetCurl: 0 };
+        }
+
+        const leftHand = createHand('left');
+        const rightHand = createHand('right');
+
+        function applyHandCurl(hand, amount) {
+            hand.fingers.forEach((f) => {
+                const maxAngle = f.isThumb ? 0.65 : 1.25;
+                f.pivot.rotation.x = -amount * maxAngle * 0.72;
+                f.midPivot.rotation.x = -amount * maxAngle * 0.95;
+            });
+        }
+
+        /* =========================================================================
+         * 4. LIBRO MALDITO A 20 METROS CON OJOS ROJOS BRILLANTES Y PÁGINAS
+         * ========================================================================= */
+        function createCoverTexture(intense) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 700;
+            const ctx = c.getContext('2d');
+
+            // Base de cuero envejecido oscuro
+            ctx.fillStyle = '#14090a';
+            ctx.fillRect(0, 0, c.width, c.height);
+
+            // Grano y desgaste realista del cuero
+            for (let i = 0; i < 6500; i++) {
+                const x = Math.random() * c.width;
+                const y = Math.random() * c.height;
+                const r = Math.random() * 2.2;
+                const alpha = 0.03 + Math.random() * 0.06;
+                ctx.fillStyle = Math.random() > 0.5 ? `rgba(60, 28, 22, ${alpha})` : `rgba(5, 2, 2, ${alpha})`;
+                ctx.fillRect(x, y, r, r);
+            }
+
+            // Viñeta de sombra en los bordes del cuero
+            const vignette = ctx.createRadialGradient(c.width / 2, c.height / 2, 110, c.width / 2, c.height / 2, 420);
+            vignette.addColorStop(0, 'rgba(30, 12, 10, 0.0)');
+            vignette.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+            ctx.fillStyle = vignette;
+            ctx.fillRect(0, 0, c.width, c.height);
+
+            // Grabado en relieve / marco antiguo en oro y bronce gastado
+            ctx.strokeStyle = '#4a2e1d';
+            ctx.lineWidth = 14;
+            ctx.strokeRect(24, 24, c.width - 48, c.height - 48);
+
+            ctx.strokeStyle = '#734b2f';
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(40, 40, c.width - 80, c.height - 80);
+
+            // Costura fina en el borde interior
+            ctx.setLineDash([6, 6]);
+            ctx.strokeStyle = 'rgba(130, 90, 58, 0.45)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(52, 52, c.width - 104, c.height - 104);
+            ctx.setLineDash([]);
+
+            // Ojos rojos brillantes realistas con profundidad
+            const drawEye = (x, y) => {
+                const glow = ctx.createRadialGradient(x, y, 6, x, y, intense ? 125 : 88);
+                glow.addColorStop(0, intense ? 'rgba(255,40,40,1)' : 'rgba(255,20,20,0.95)');
+                glow.addColorStop(0.45, intense ? 'rgba(210,0,0,0.78)' : 'rgba(170,0,0,0.48)');
+                glow.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(x, y, intense ? 125 : 88, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = intense ? '#ff4d4d' : '#e61c1c';
+                ctx.beginPath();
+                ctx.ellipse(x, y, intense ? 52 : 42, intense ? 24 : 18, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Pupila vertical profunda
+                ctx.fillStyle = '#120000';
+                ctx.beginPath();
+                ctx.ellipse(x, y, intense ? 8 : 6, intense ? 22 : 16, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Reflejo especular húmedo en el ojo
+                ctx.fillStyle = 'rgba(255, 220, 220, 0.85)';
+                ctx.beginPath();
+                ctx.arc(x - 10, y - 6, intense ? 4.5 : 3.2, 0, Math.PI * 2);
+                ctx.fill();
+            };
+
+            drawEye(175, 290);
+            drawEye(337, 290);
+
+            const tex = new THREE.CanvasTexture(c);
+            return tex;
+        }
+
+        function createPageEdgeTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#c4b496';
+            ctx.fillRect(0, 0, c.width, c.height);
+            for (let x = 0; x < c.width; x += 2) {
+                const shade = Math.floor(155 + Math.random() * 55);
+                ctx.fillStyle = `rgb(${shade}, ${shade - 16}, ${shade - 38})`;
+                ctx.fillRect(x, 0, 1.5, c.height);
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        const coverTexNormal = createCoverTexture(false);
+        const coverTexIntense = createCoverTexture(true);
+        const pageEdgeTex = createPageEdgeTexture();
+
+        const bookGroup = new THREE.Group();
+        bookGroup.position.set(0, 1.6, -20.0);
+        scene.add(bookGroup);
+
+        const bookLeatherMat = new THREE.MeshStandardMaterial({ color: 0x1a0b0c, roughness: 0.82, metalness: 0.1 });
+        const brassCornerMat = new THREE.MeshStandardMaterial({ color: 0x7a5733, roughness: 0.42, metalness: 0.78 });
+        const frontCoverMat = new THREE.MeshStandardMaterial({
+            map: coverTexNormal,
+            emissive: new THREE.Color(0xff0000),
+            emissiveMap: coverTexNormal,
+            emissiveIntensity: 2.2,
+            roughness: 0.58
+        });
+
+        // Contraportada y bloque de páginas
+        const backCover = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.24, 0.05), bookLeatherMat);
+        backCover.position.set(0, 0, -0.09);
+        bookGroup.add(backCover);
+
+        // Lomo realista redondeado con nervios
+        const spineMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.115, 0.115, 1.24, 16, 1, false, Math.PI, Math.PI),
+            bookLeatherMat
+        );
+        spineMesh.rotation.y = Math.PI / 2;
+        spineMesh.position.set(-0.46, 0, -0.005);
+        bookGroup.add(spineMesh);
+
+        [-0.42, -0.14, 0.14, 0.42].forEach((ry) => {
+            const band = new THREE.Mesh(
+                new THREE.TorusGeometry(0.116, 0.012, 8, 16, Math.PI),
+                brassCornerMat
+            );
+            band.rotation.x = Math.PI / 2;
+            band.rotation.z = Math.PI / 2;
+            band.position.set(-0.46, ry, -0.005);
+            bookGroup.add(band);
+        });
+
+        // Textura dinámica de la página abierta
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = 512;
+        pageCanvas.height = 680;
+        const pageCtx = pageCanvas.getContext('2d');
+        const pageTexture = new THREE.CanvasTexture(pageCanvas);
+
+        function updatePageCanvas(pageNumStr, messageText) {
+            pageCtx.fillStyle = '#e6dcc8';
+            pageCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+
+            pageCtx.strokeStyle = 'rgba(70,40,30,0.22)';
+            pageCtx.lineWidth = 4;
+            pageCtx.strokeRect(24, 24, pageCanvas.width - 48, pageCanvas.height - 48);
+
+            // Número de página
+            pageCtx.fillStyle = pageNumStr.includes('#') ? '#9e0000' : '#2a1a15';
+            pageCtx.font = 'bold 42px Georgia, serif';
+            pageCtx.textAlign = 'center';
+            pageCtx.fillText(pageNumStr, pageCanvas.width / 2, 110);
+
+            if (messageText) {
+                pageCtx.fillStyle = '#1b0b0b';
+                pageCtx.font = 'italic 34px Georgia, serif';
+                const words = messageText.split(' ');
+                let line = '';
+                let y = 300;
+                for (let i = 0; i < words.length; i++) {
+                    const testLine = line + words[i] + ' ';
+                    if (pageCtx.measureText(testLine).width > 390 && i > 0) {
+                        pageCtx.fillText(line.trim(), pageCanvas.width / 2, y);
+                        line = words[i] + ' ';
+                        y += 50;
+                    } else {
+                        line = testLine;
+                    }
+                }
+                pageCtx.fillText(line.trim(), pageCanvas.width / 2, y);
+            }
+            pageTexture.needsUpdate = true;
+        }
+        updatePageCanvas('1', '');
+
+        const pagesBlock = new THREE.Mesh(
+            new THREE.BoxGeometry(0.86, 1.18, 0.14),
+            [
+                new THREE.MeshStandardMaterial({ map: pageEdgeTex, roughness: 0.9 }),
+                new THREE.MeshStandardMaterial({ map: pageEdgeTex, roughness: 0.9 }),
+                new THREE.MeshStandardMaterial({ map: pageEdgeTex, roughness: 0.9 }),
+                new THREE.MeshStandardMaterial({ map: pageEdgeTex, roughness: 0.9 }),
+                new THREE.MeshStandardMaterial({ map: pageTexture, emissive: 0x221108, emissiveIntensity: 0.25 }),
+                new THREE.MeshStandardMaterial({ map: pageEdgeTex, roughness: 0.9 })
+            ]
+        );
+        bookGroup.add(pagesBlock);
+
+        // Pivote de la tapa frontal (bisagra en el lomo izquierdo)
+        const coverPivot = new THREE.Group();
+        coverPivot.position.set(-0.46, 0, 0.08);
+        bookGroup.add(coverPivot);
+
+        const frontCover = new THREE.Mesh(
+            new THREE.BoxGeometry(0.92, 1.24, 0.05),
+            [bookLeatherMat, bookLeatherMat, bookLeatherMat, bookLeatherMat, frontCoverMat, bookLeatherMat]
+        );
+        frontCover.position.set(0.46, 0, 0.015);
+        coverPivot.add(frontCover);
+
+        // Esquineras de bronce envejecido en la tapa frontal
+        [
+            { x: 0.88, y: 0.58 },
+            { x: 0.88, y: -0.58 }
+        ].forEach((pos) => {
+            const corner = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.058), brassCornerMat);
+            corner.position.set(pos.x, pos.y, 0.016);
+            coverPivot.add(corner);
+        });
+
+        // Página animada que salta al abrir
+        const flippingPagePivot = new THREE.Group();
+        flippingPagePivot.position.set(-0.43, 0, 0.075);
+        flippingPagePivot.visible = false;
+        const flippingPage = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.84, 1.16),
+            new THREE.MeshStandardMaterial({ color: 0xebe0ca, side: THREE.DoubleSide })
+        );
+        flippingPage.position.set(0.42, 0, 0);
+        flippingPagePivot.add(flippingPage);
+        bookGroup.add(flippingPagePivot);
+
+        // Luz roja intensa del libro y halo lejano
+        const bookLight = new THREE.PointLight(0xff1a1a, 18.0, 45);
+        bookLight.position.set(0, 0, 1.0);
+        bookGroup.add(bookLight);
+
+        const glowCanvas = document.createElement('canvas');
+        glowCanvas.width = 256;
+        glowCanvas.height = 256;
+        const gctx = glowCanvas.getContext('2d');
+        const gg = gctx.createRadialGradient(128, 128, 8, 128, 128, 128);
+        gg.addColorStop(0, 'rgba(255,35,35,0.95)');
+        gg.addColorStop(0.4, 'rgba(200,0,0,0.45)');
+        gg.addColorStop(1, 'rgba(0,0,0,0)');
+        gctx.fillStyle = gg;
+        gctx.fillRect(0, 0, 256, 256);
+
+        const redGlow = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+                map: new THREE.CanvasTexture(glowCanvas),
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true
+            })
+        );
+        redGlow.position.set(0, 0, 0.25);
+        redGlow.scale.set(9.5, 9.5, 1);
+        bookGroup.add(redGlow);
+
+        /* =========================================================================
+         * 5. GRIETA DE LUZ BLANCA EN LO ALTO DEL ESPACIO NEGRO
+         * ========================================================================= */
+        const riftGroup = new THREE.Group();
+        riftGroup.position.set(0, 14, -18.0);
+        riftGroup.rotation.x = Math.PI / 2;
+        scene.add(riftGroup);
+
+        const riftCanvas = document.createElement('canvas');
+        riftCanvas.width = 1024;
+        riftCanvas.height = 512;
+        const riftCtx = riftCanvas.getContext('2d');
+        const riftTexture = new THREE.CanvasTexture(riftCanvas);
+
+        function drawRiftFracture(progress) {
+            riftCtx.clearRect(0, 0, riftCanvas.width, riftCanvas.height);
+            if (progress <= 0.005) {
+                riftTexture.needsUpdate = true;
+                return;
+            }
+
+            const cx = riftCanvas.width / 2;
+            const cy = riftCanvas.height / 2;
+
+            // Fase de fractura: se parte desde el centro hacia los extremos (0 -> 0.55)
+            const crackLen = Math.min(progress / 0.55, 1);
+            // Fase de apertura: la grieta se ensancha e irradia luz blanca (0.35 -> 1.0)
+            const openWidth = Math.max(0, (progress - 0.35) / 0.65);
+
+            const mainPoints = [
+                { x: 0, y: 0 },
+                { x: 65, y: -14 }, { x: 130, y: 12 }, { x: 205, y: -20 },
+                { x: 280, y: 8 },  { x: 355, y: -12 }, { x: 430, y: 6 }
+            ];
+
+            const strokeJagged = (dir, width, blur, alpha) => {
+                riftCtx.save();
+                riftCtx.globalAlpha = alpha;
+                riftCtx.strokeStyle = '#ffffff';
+                riftCtx.shadowColor = '#ffffff';
+                riftCtx.shadowBlur = blur;
+                riftCtx.lineCap = 'round';
+                riftCtx.lineJoin = 'round';
+                riftCtx.lineWidth = width;
+                riftCtx.beginPath();
+                riftCtx.moveTo(cx, cy);
+
+                const maxIdx = Math.max(1, Math.floor(crackLen * (mainPoints.length - 1)));
+                for (let i = 1; i <= maxIdx; i++) {
+                    const p = mainPoints[i];
+                    riftCtx.lineTo(cx + p.x * dir, cy + p.y * dir);
+                }
+                riftCtx.stroke();
+                riftCtx.restore();
+            };
+
+            const mainW = 3 + openWidth * 48;
+            strokeJagged(1, mainW * 1.9, 28 + openWidth * 55, 0.55 + openWidth * 0.4);
+            strokeJagged(-1, mainW * 1.9, 28 + openWidth * 55, 0.55 + openWidth * 0.4);
+            strokeJagged(1, mainW, 8, 1);
+            strokeJagged(-1, mainW, 8, 1);
+
+            const drawBranch = (x, y, dx, dy, threshold, w) => {
+                if (progress < threshold) return;
+                const bp = Math.min((progress - threshold) / 0.25, 1);
+                riftCtx.save();
+                riftCtx.strokeStyle = '#ffffff';
+                riftCtx.shadowColor = '#ffffff';
+                riftCtx.shadowBlur = 12;
+                riftCtx.lineWidth = w;
+                riftCtx.lineCap = 'round';
+                riftCtx.beginPath();
+                riftCtx.moveTo(cx + x, cy + y);
+                riftCtx.lineTo(cx + x + dx * bp, cy + y + dy * bp);
+                riftCtx.stroke();
+                riftCtx.restore();
+            };
+
+            drawBranch(65, -14, 38, -58, 0.18, 2.5 + openWidth * 6);
+            drawBranch(-65, 14, -42, 62, 0.22, 2.5 + openWidth * 6);
+            drawBranch(205, -20, 52, -74, 0.36, 2 + openWidth * 5);
+            drawBranch(-205, 20, -48, 70, 0.4, 2 + openWidth * 5);
+            drawBranch(130, 12, 34, 48, 0.46, 1.8 + openWidth * 4);
+            drawBranch(-130, -12, -32, -46, 0.5, 1.8 + openWidth * 4);
+
+            if (openWidth > 0) {
+                const radGrad = riftCtx.createRadialGradient(cx, cy, 4, cx, cy, 80 + openWidth * 360);
+                radGrad.addColorStop(0, 'rgba(255,255,255,1)');
+                radGrad.addColorStop(0.35, `rgba(255,255,255,${0.75 * openWidth})`);
+                radGrad.addColorStop(1, 'rgba(255,255,255,0)');
+                riftCtx.fillStyle = radGrad;
+                riftCtx.fillRect(0, 0, riftCanvas.width, riftCanvas.height);
+            }
+
+            riftTexture.needsUpdate = true;
+        }
+        drawRiftFracture(0);
+
+        const riftCore = new THREE.Mesh(
+            new THREE.PlaneGeometry(14, 7),
+            new THREE.MeshBasicMaterial({
+                map: riftTexture,
+                transparent: true,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            })
+        );
+        riftGroup.add(riftCore);
+
+        const riftLight = new THREE.PointLight(0xffffff, 0, 50);
+        riftLight.position.set(0, -1, 0);
+        riftGroup.add(riftLight);
+
+        /* =========================================================================
+         * 5B. ESCENA DEL COCHE EN PRIMERA PERSONA Y EL CHOFER
+         * ========================================================================= */
+        const carSceneGroup = new THREE.Group();
+        carSceneGroup.visible = false;
+        carSceneGroup.position.set(0, 0, 0);
+        scene.add(carSceneGroup);
+
+        // Iluminación nocturna dentro del coche
+        const carAmbient = new THREE.AmbientLight(0x1b2230, 0.7);
+        carSceneGroup.add(carAmbient);
+
+        const dashGlowLight = new THREE.PointLight(0x44aa88, 1.2, 4);
+        dashGlowLight.position.set(-0.35, 1.12, -0.85);
+        carSceneGroup.add(dashGlowLight);
+
+        // Faros iluminando la carretera
+        const headLightL = new THREE.SpotLight(0xfff0cc, 3.2, 40, Math.PI / 5, 0.5);
+        headLightL.position.set(-0.7, 0.7, -1.6);
+        headLightL.target.position.set(-0.7, 0, -14);
+        carSceneGroup.add(headLightL);
+        carSceneGroup.add(headLightL.target);
+
+        const headLightR = new THREE.SpotLight(0xfff0cc, 3.2, 40, Math.PI / 5, 0.5);
+        headLightR.position.set(0.7, 0.7, -1.6);
+        headLightR.target.position.set(0.7, 0, -14);
+        carSceneGroup.add(headLightR);
+        carSceneGroup.add(headLightR.target);
+
+        // Tablero y cabina del coche
+        const darkCarMat = new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.85, metalness: 0.15 });
+        const dashboard = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.48, 0.8), darkCarMat);
+        dashboard.position.set(0, 0.92, -1.05);
+        carSceneGroup.add(dashboard);
+
+        // Pilares A del parabrisas y techo
+        const pillarGeo = new THREE.BoxGeometry(0.12, 1.1, 0.12);
+        const pillarL = new THREE.Mesh(pillarGeo, darkCarMat);
+        pillarL.position.set(-1.0, 1.5, -0.88);
+        pillarL.rotation.x = 0.45;
+        carSceneGroup.add(pillarL);
+
+        const pillarR = new THREE.Mesh(pillarGeo, darkCarMat);
+        pillarR.position.set(1.0, 1.5, -0.88);
+        pillarR.rotation.x = 0.45;
+        carSceneGroup.add(pillarR);
+
+        const carRoof = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 2.2), darkCarMat);
+        carRoof.position.set(0, 1.98, 0.1);
+        carSceneGroup.add(carRoof);
+
+        // Volante frente al chofer (lado izquierdo)
+        const steeringWheel = new THREE.Mesh(
+            new THREE.TorusGeometry(0.18, 0.025, 10, 24),
+            new THREE.MeshStandardMaterial({ color: 0x18181c, roughness: 0.7 })
+        );
+        steeringWheel.position.set(-0.46, 1.15, -0.68);
+        steeringWheel.rotation.x = -0.35;
+        carSceneGroup.add(steeringWheel);
+
+        // Carretera nocturna
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.95 });
+        const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 120), roadMat);
+        roadMesh.rotation.x = -Math.PI / 2;
+        roadMesh.position.set(0, 0.0, -55);
+        carSceneGroup.add(roadMesh);
+
+        // Líneas amarillas animadas de la carretera
+        const roadLines = [];
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xd4aa33 });
+        for (let i = 0; i < 14; i++) {
+            const line = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 2.6), lineMat);
+            line.rotation.x = -Math.PI / 2;
+            line.position.set(0, 0.02, -i * 6.5);
+            carSceneGroup.add(line);
+            roadLines.push(line);
+        }
+
+        // Postes/árboles laterales que pasan rápido
+        const sidePosts = [];
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x1e1d22, roughness: 0.9 });
+        for (let i = 0; i < 12; i++) {
+            const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 4.5, 6), postMat);
+            postL.position.set(-5.2, 2.2, -i * 8.5);
+            carSceneGroup.add(postL);
+            sidePosts.push(postL);
+
+            const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 4.5, 6), postMat);
+            postR.position.set(5.2, 2.2, -i * 8.5);
+            carSceneGroup.add(postR);
+            sidePosts.push(postR);
+        }
+
+        // Chofer 3D sentado a tu izquierda
+        const driverGroup = new THREE.Group();
+        driverGroup.position.set(-0.48, 0.85, -0.08);
+        carSceneGroup.add(driverGroup);
+
+        const jacketMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.88 });
+        const driverTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.28), jacketMat);
+        driverTorso.position.set(0, 0.28, 0);
+        driverGroup.add(driverTorso);
+
+        const driverHeadPivot = new THREE.Group();
+        driverHeadPivot.position.set(0, 0.66, 0);
+        driverGroup.add(driverHeadPivot);
+
+        const driverSkinMat = new THREE.MeshStandardMaterial({ color: 0x8f7361, roughness: 0.75 });
+        const driverHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 16), driverSkinMat);
+        driverHead.scale.set(0.92, 1.08, 0.96);
+        driverHeadPivot.add(driverHead);
+
+        // Ojos del chofer (normales al inicio, rojos brillantes cuando se voltea)
+        const driverEyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), driverEyeMat);
+        eyeL.position.set(-0.048, 0.015, -0.125);
+        driverHeadPivot.add(eyeL);
+
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), driverEyeMat);
+        eyeR.position.set(0.048, 0.015, -0.125);
+        driverHeadPivot.add(eyeR);
+
+        const driverRedGlow = new THREE.PointLight(0xff0000, 0, 2.5);
+        driverRedGlow.position.set(0, 0.02, -0.18);
+        driverHeadPivot.add(driverRedGlow);
+
+        // Grieta/abismo que partirá la calle en dos al final de la persecución
+        const roadPit = new THREE.Mesh(
+            new THREE.PlaneGeometry(8.5, 9),
+            new THREE.MeshBasicMaterial({ color: 0x000000 })
+        );
+        roadPit.rotation.x = -Math.PI / 2;
+        roadPit.position.set(0, 0.04, -36);
+        roadPit.scale.set(1, 0.01, 1);
+        roadPit.visible = false;
+        carSceneGroup.add(roadPit);
+
+        // Teléfono en la mano derecha para llamar a "Mamá" mientras conduces
+        const handPhoneGroup = new THREE.Group();
+        handPhoneGroup.position.set(0.0, 0.07, -0.05);
+        handPhoneGroup.rotation.set(-0.35, -0.15, 0.0);
+        handPhoneGroup.visible = false;
+        const handPhoneBody = new THREE.Mesh(
+            new THREE.BoxGeometry(0.085, 0.16, 0.014),
+            new THREE.MeshStandardMaterial({ color: 0x111216, metalness: 0.75, roughness: 0.25 })
+        );
+        handPhoneGroup.add(handPhoneBody);
+
+        const handPhoneCanvas = document.createElement('canvas');
+        handPhoneCanvas.width = 256;
+        handPhoneCanvas.height = 512;
+        const hpCtx = handPhoneCanvas.getContext('2d');
+        const handPhoneTex = new THREE.CanvasTexture(handPhoneCanvas);
+        function updateHandPhoneScreen(title, sub, bgColor) {
+            hpCtx.fillStyle = bgColor || '#0c1824';
+            hpCtx.fillRect(0, 0, 256, 512);
+            hpCtx.fillStyle = '#ffffff';
+            hpCtx.font = 'bold 34px sans-serif';
+            hpCtx.textAlign = 'center';
+            hpCtx.fillText(title, 128, 190);
+            hpCtx.fillStyle = '#99ddff';
+            hpCtx.font = '24px sans-serif';
+            hpCtx.fillText(sub, 128, 245);
+            handPhoneTex.needsUpdate = true;
+        }
+        updateHandPhoneScreen('Mamá', 'Llamando...', '#0b1926');
+
+        const handPhoneScreen = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.076, 0.145),
+            new THREE.MeshBasicMaterial({ map: handPhoneTex })
+        );
+        handPhoneScreen.position.z = 0.008;
+        handPhoneGroup.add(handPhoneScreen);
+        rightHand.group.add(handPhoneGroup);
+
+        /* =========================================================================
+         * 5C. ESCENA DEL BOSQUE OSCURO (COCHE ESTRELLADO, ACEITE Y FUEGO)
+         * ========================================================================= */
+        const forestSceneGroup = new THREE.Group();
+        forestSceneGroup.visible = false;
+        scene.add(forestSceneGroup);
+
+        // Iluminación tenue nocturna del bosque
+        const forestAmbient = new THREE.AmbientLight(0x111620, 0.55);
+        forestSceneGroup.add(forestAmbient);
+
+        // Suelo del bosque
+        const forestGround = new THREE.Mesh(
+            new THREE.PlaneGeometry(100, 100),
+            new THREE.MeshStandardMaterial({ color: 0x0d110e, roughness: 0.98 })
+        );
+        forestGround.rotation.x = -Math.PI / 2;
+        forestSceneGroup.add(forestGround);
+
+        // Árboles oscuros alrededor del claro
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.95 });
+        const leavesMat = new THREE.MeshStandardMaterial({ color: 0x0b140d, roughness: 0.95 });
+        for (let i = 0; i < 36; i++) {
+            const angle = (i / 36) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+            const radius = 9 + Math.random() * 14;
+            const tx = Math.cos(angle) * radius;
+            const tz = Math.sin(angle) * radius - 5;
+
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 7 + Math.random() * 4, 7), trunkMat);
+            trunk.position.set(tx, 3.5, tz);
+            forestSceneGroup.add(trunk);
+
+            const crown = new THREE.Mesh(new THREE.ConeGeometry(2.1, 5.2, 7), leavesMat);
+            crown.position.set(tx, 7.2, tz);
+            forestSceneGroup.add(crown);
+        }
+
+        // Coche estrellado frente a ti (sin chofer) - carrocería abierta para ver el interior
+        const crashedCar = new THREE.Group();
+        crashedCar.position.set(0.6, 0.42, -7.2);
+        crashedCar.rotation.set(0.08, 0.42, -0.14);
+        forestSceneGroup.add(crashedCar);
+
+        const carBodyMat = new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.55, metalness: 0.55 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.15, metalness: 0.8, transparent: true, opacity: 0.28 });
+
+        // Piso inferior del coche
+        const carFloor = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.14, 4.1), carBodyMat);
+        carFloor.position.set(0, -0.25, 0);
+        crashedCar.add(carFloor);
+
+        // Capó delantero (ligeramente abollado)
+        const carHood = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.52, 1.35), carBodyMat);
+        carHood.position.set(0, 0.08, -1.38);
+        carHood.rotation.x = 0.08;
+        crashedCar.add(carHood);
+
+        // Maletero trasero
+        const carTrunk = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.58, 0.92), carBodyMat);
+        carTrunk.position.set(0, 0.12, 1.56);
+        crashedCar.add(carTrunk);
+
+        // Techo sostenido por pilares (para que el interior sea completamente visible)
+        const crashRoof = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.08, 1.95), carBodyMat);
+        crashRoof.position.set(0, 1.02, 0.25);
+        crashedCar.add(crashRoof);
+
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.6, metalness: 0.4 });
+        const pGeo = new THREE.BoxGeometry(0.08, 0.88, 0.08);
+        [
+            [-0.86, 0.62, -0.62, 0.38], [0.86, 0.62, -0.62, 0.38],
+            [-0.86, 0.62, 0.32, 0.0],   [0.86, 0.62, 0.32, 0.0],
+            [-0.86, 0.62, 1.12, -0.32], [0.86, 0.62, 1.12, -0.32]
+        ].forEach(([px, py, pz, rx]) => {
+            const p = new THREE.Mesh(pGeo, pillarMat);
+            p.position.set(px, py, pz);
+            p.rotation.x = rx;
+            crashedCar.add(p);
+        });
+
+        // Parabrisas roto translúcido
+        const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 0.78), glassMat);
+        windshield.position.set(0, 0.68, -0.66);
+        windshield.rotation.x = -0.58;
+        crashedCar.add(windshield);
+
+        // Puerta del copiloto cerrada pero con ventana abierta
+        const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.56, 1.28), carBodyMat);
+        rightDoor.position.set(0.95, 0.08, 0.08);
+        crashedCar.add(rightDoor);
+
+        // Interior detallado del coche estrellado
+        const interiorDarkMat = new THREE.MeshStandardMaterial({ color: 0x0f1014, roughness: 0.88 });
+        const seatMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.92 });
+        const dashDetail = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.32, 0.45), interiorDarkMat);
+        dashDetail.position.set(0, 0.42, -0.58);
+        crashedCar.add(dashDetail);
+
+        // Consola central y palanca de cambios
+        const centerConsole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 1.35), interiorDarkMat);
+        centerConsole.position.set(0, 0.22, 0.05);
+        crashedCar.add(centerConsole);
+
+        const shifter = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.24, 8), new THREE.MeshStandardMaterial({ color: 0x55555a, metalness: 0.7, roughness: 0.3 }));
+        shifter.position.set(0, 0.38, -0.18);
+        shifter.rotation.x = 0.22;
+        crashedCar.add(shifter);
+
+        // Volante del chofer
+        const crashWheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 20), interiorDarkMat);
+        crashWheel.position.set(-0.42, 0.56, -0.34);
+        crashWheel.rotation.x = -0.35;
+        crashedCar.add(crashWheel);
+
+        // Espejo retrovisor interior
+        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.03), new THREE.MeshStandardMaterial({ color: 0x8899aa, metalness: 0.9, roughness: 0.1 }));
+        mirror.position.set(0, 0.86, -0.45);
+        crashedCar.add(mirror);
+
+        // Asientos delanteros (chofer y copiloto) con respaldo y cabecera
+        [-0.42, 0.42].forEach((sx) => {
+            const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.54), seatMat);
+            seatBase.position.set(sx, 0.24, 0.22);
+            crashedCar.add(seatBase);
+
+            const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.14), seatMat);
+            seatBack.position.set(sx, 0.54, 0.46);
+            seatBack.rotation.x = -0.18;
+            crashedCar.add(seatBack);
+
+            const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.1), seatMat);
+            headrest.position.set(sx, 0.92, 0.51);
+            crashedCar.add(headrest);
+        });
+
+        // Teléfono celular 3D dentro del coche (asiento del copiloto) con pantalla encendida
+        const phoneGroup = new THREE.Group();
+        phoneGroup.position.set(0.42, 0.33, 0.18);
+        phoneGroup.rotation.set(0, 0.45, 0.05);
+        crashedCar.add(phoneGroup);
+
+        const phoneBody = new THREE.Mesh(
+            new THREE.BoxGeometry(0.11, 0.016, 0.2),
+            new THREE.MeshStandardMaterial({ color: 0x111216, metalness: 0.8, roughness: 0.25 })
+        );
+        phoneGroup.add(phoneBody);
+
+        const phoneScreen = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.095, 0.18),
+            new THREE.MeshBasicMaterial({ color: 0x7fd4ff })
+        );
+        phoneScreen.rotation.x = -Math.PI / 2;
+        phoneScreen.position.y = 0.009;
+        phoneGroup.add(phoneScreen);
+
+        const phoneGlow = new THREE.PointLight(0x66ccff, 1.4, 2.2);
+        phoneGlow.position.set(0, 0.12, 0);
+        phoneGroup.add(phoneGlow);
+
+        // Puerta del chofer abierta (el chofer no está)
+        const openDoor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 1.15), carBodyMat);
+        openDoor.position.set(-1.32, 0.12, -0.1);
+        openDoor.rotation.y = 0.95;
+        crashedCar.add(openDoor);
+
+        // Ruedas del coche
+        const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.9 });
+        [
+            [-1.02, -0.18, -1.3], [1.02, -0.18, -1.3],
+            [-1.02, -0.18, 1.3],  [1.02, -0.18, 1.3]
+        ].forEach(([wx, wy, wz]) => {
+            const w = new THREE.Mesh(wheelGeo, wheelMat);
+            w.rotation.z = Math.PI / 2;
+            w.position.set(wx, wy, wz);
+            crashedCar.add(w);
+        });
+
+        // Un solo faro roto encendido iluminando débilmente el suelo
+        const brokenHeadlight = new THREE.SpotLight(0xffe8aa, 1.8, 18, Math.PI / 5, 0.7);
+        brokenHeadlight.position.set(0.65, 0.1, -2.1);
+        brokenHeadlight.target.position.set(2.0, -0.5, -10);
+        crashedCar.add(brokenHeadlight);
+        crashedCar.add(brokenHeadlight.target);
+
+        // Árbol contra el que se estrelló el coche
+        const crashTree = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 10, 9), trunkMat);
+        crashTree.position.set(-0.6, 5, -9.5);
+        forestSceneGroup.add(crashTree);
+
+        // Charco negro y brillante de aceite tirado en el suelo bajo el motor
+        const oilPuddle = new THREE.Mesh(
+            new THREE.CircleGeometry(1.4, 24),
+            new THREE.MeshStandardMaterial({ color: 0x030305, roughness: 0.08, metalness: 0.85 })
+        );
+        oilPuddle.rotation.x = -Math.PI / 2;
+        oilPuddle.position.set(0.15, 0.015, -5.6);
+        oilPuddle.scale.set(0.2, 0.2, 1);
+        forestSceneGroup.add(oilPuddle);
+
+        // Fuego saliendo del capó del coche estrellado
+        const fireLight = new THREE.PointLight(0xff5a14, 0, 18);
+        fireLight.position.set(-0.2, 0.95, -1.6);
+        crashedCar.add(fireLight);
+
+        const fireParticles = [];
+        const fireGeo = new THREE.SphereGeometry(0.18, 6, 6);
+        for (let i = 0; i < 24; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                color: i % 3 === 0 ? 0xffdd55 : (i % 2 === 0 ? 0xff6600 : 0xcc2200),
+                transparent: true,
+                opacity: 0.85
+            });
+            const p = new THREE.Mesh(fireGeo, mat);
+            p.position.set(
+                (Math.random() - 0.5) * 0.9,
+                0.42 + Math.random() * 1.1,
+                -1.4 + (Math.random() - 0.5) * 0.7
+            );
+            p.userData.speed = 1.2 + Math.random() * 1.4;
+            p.visible = false;
+            crashedCar.add(p);
+            fireParticles.push(p);
+        }
+
+        // Bola de fuego expansiva para la explosión del coche
+        const explosionBall = new THREE.Mesh(
+            new THREE.SphereGeometry(0.6, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0xff6600, transparent: true, opacity: 0.0 })
+        );
+        explosionBall.position.set(0, 0.5, -0.4);
+        explosionBall.visible = false;
+        crashedCar.add(explosionBall);
+
+        // Extintor rojo cerca de un árbol (para apagar la llama)
+        const extinguisherGroup = new THREE.Group();
+        extinguisherGroup.position.set(-4.2, 0.36, -4.6);
+        forestSceneGroup.add(extinguisherGroup);
+
+        const extBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.11, 0.52, 12),
+            new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.35, metalness: 0.4 })
+        );
+        extinguisherGroup.add(extBody);
+
+        const extNozzle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.03, 0.05, 0.12, 8),
+            new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 })
+        );
+        extNozzle.position.set(0, 0.3, 0);
+        extinguisherGroup.add(extNozzle);
+
+        const extGlow = new THREE.PointLight(0xff4444, 0.9, 3.0);
+        extGlow.position.set(0, 0.4, 0);
+        extinguisherGroup.add(extGlow);
+
+        // Llave inglesa metálica en el suelo cerca de la puerta abierta del chofer
+        const wrenchGroup = new THREE.Group();
+        wrenchGroup.position.set(3.2, 0.05, -5.2);
+        wrenchGroup.rotation.set(0, 0.6, 0);
+        forestSceneGroup.add(wrenchGroup);
+
+        const wrenchMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, metalness: 0.85, roughness: 0.25 });
+        const wrenchBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.42), wrenchMat);
+        wrenchGroup.add(wrenchBar);
+        const wrenchHead = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.018, 6, 12, Math.PI * 1.4), wrenchMat);
+        wrenchHead.rotation.x = Math.PI / 2;
+        wrenchHead.position.set(0, 0.0, -0.22);
+        wrenchGroup.add(wrenchHead);
+
+        const wrenchGlow = new THREE.PointLight(0xaaccff, 0.9, 3.0);
+        wrenchGlow.position.set(0, 0.2, 0);
+        wrenchGroup.add(wrenchGlow);
+
+        let explosionTime = 0;
+        let hasExtinguisher = false;
+        let fireExtinguished = false;
+        let hasWrench = false;
+        let engineRepaired = false;
+        let escapedForest = false;
+
+        function updateTasksUI() {
+            const setDone = (el, done, text) => {
+                el.classList.toggle('done', done);
+                el.textContent = (done ? '☑ ' : '☐ ') + text;
+            };
+            setDone(taskExtEl, hasExtinguisher, 'Buscar extintor');
+            setDone(taskFireEl, fireExtinguished, 'Apagar el fuego del capó');
+            setDone(taskWrenchEl, hasWrench, 'Buscar llave inglesa');
+            setDone(taskRepairEl, engineRepaired, 'Reparar el motor');
+            setDone(taskEscapeEl, escapedForest, 'Arrancar el coche e irse');
+        }
+
+        /* =========================================================================
+         * 5D. ESCENA DEL HOSPITAL ABANDONADO (CAPÍTULO 1 - SALA 104)
+         * ========================================================================= */
+        const hospitalSceneGroup = new THREE.Group();
+        hospitalSceneGroup.visible = false;
+        scene.add(hospitalSceneGroup);
+
+        const hospAmbient = new THREE.AmbientLight(0x182024, 0.55);
+        hospitalSceneGroup.add(hospAmbient);
+
+        // Luz fluorescente parpadeante en el techo
+        const hospFluorescent = new THREE.PointLight(0xcfe8e0, 2.2, 16);
+        hospFluorescent.position.set(0, 3.3, -1.5);
+        hospitalSceneGroup.add(hospFluorescent);
+
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a3130, roughness: 0.92 });
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x1b1e1f, roughness: 0.85 });
+
+        // Piso y techo
+        const hospFloor = new THREE.Mesh(new THREE.PlaneGeometry(10, 12), floorMat);
+        hospFloor.rotation.x = -Math.PI / 2;
+        hospitalSceneGroup.add(hospFloor);
+
+        const hospCeiling = new THREE.Mesh(new THREE.PlaneGeometry(10, 12), wallMat);
+        hospCeiling.rotation.x = Math.PI / 2;
+        hospCeiling.position.y = 3.6;
+        hospitalSceneGroup.add(hospCeiling);
+
+        // Paredes de la sala 104
+        const wallBack = new THREE.Mesh(new THREE.BoxGeometry(10, 3.6, 0.25), wallMat);
+        wallBack.position.set(0, 1.8, -6);
+        hospitalSceneGroup.add(wallBack);
+
+        const wallFront = new THREE.Mesh(new THREE.BoxGeometry(10, 3.6, 0.25), wallMat);
+        wallFront.position.set(0, 1.8, 6);
+        hospitalSceneGroup.add(wallFront);
+
+        const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 12), wallMat);
+        wallLeft.position.set(-5, 1.8, 0);
+        hospitalSceneGroup.add(wallLeft);
+
+        const wallRight = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 12), wallMat);
+        wallRight.position.set(5, 1.8, 0);
+        hospitalSceneGroup.add(wallRight);
+
+        // Camilla donde despiertas
+        const bedFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 0.45, 2.2),
+            new THREE.MeshStandardMaterial({ color: 0x555c60, metalness: 0.6, roughness: 0.4 })
+        );
+        bedFrame.position.set(-2.2, 0.35, 1.5);
+        hospitalSceneGroup.add(bedFrame);
+
+        const mattress = new THREE.Mesh(
+            new THREE.BoxGeometry(1.04, 0.14, 2.1),
+            new THREE.MeshStandardMaterial({ color: 0x9fa6a3, roughness: 0.9 })
+        );
+        mattress.position.set(-2.2, 0.62, 1.5);
+        hospitalSceneGroup.add(mattress);
+
+        // Monitor cardíaco al lado de la camilla
+        const monitorStand = new THREE.Mesh(
+            new THREE.BoxGeometry(0.42, 1.2, 0.42),
+            new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.6 })
+        );
+        monitorStand.position.set(-3.4, 0.6, 0.8);
+        hospitalSceneGroup.add(monitorStand);
+
+        const monitorScreen = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.32, 0.24),
+            new THREE.MeshBasicMaterial({ color: 0x22ff88 })
+        );
+        monitorScreen.position.set(-3.18, 1.0, 0.8);
+        monitorScreen.rotation.y = Math.PI / 2;
+        hospitalSceneGroup.add(monitorScreen);
+
+        // Mesita con la nota médica
+        const sideTable = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 0.72, 0.6),
+            new THREE.MeshStandardMaterial({ color: 0x3a322c, roughness: 0.85 })
+        );
+        sideTable.position.set(-1.1, 0.36, 0.6);
+        hospitalSceneGroup.add(sideTable);
+
+        const noteMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.28, 0.34),
+            new THREE.MeshBasicMaterial({ color: 0xe6dcc8 })
+        );
+        noteMesh.rotation.x = -Math.PI / 2;
+        noteMesh.position.set(-1.1, 0.73, 0.6);
+        hospitalSceneGroup.add(noteMesh);
+
+        // Escritorio metálico al fondo con la llave oxidada
+        const deskMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.8, 0.78, 0.8),
+            new THREE.MeshStandardMaterial({ color: 0x2c3236, metalness: 0.4, roughness: 0.6 })
+        );
+        deskMesh.position.set(2.8, 0.39, -4.6);
+        hospitalSceneGroup.add(deskMesh);
+
+        const doorKeyGroup = new THREE.Group();
+        doorKeyGroup.position.set(2.8, 0.82, -4.5);
+        hospitalSceneGroup.add(doorKeyGroup);
+
+        const keyRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.05, 0.014, 8, 16),
+            new THREE.MeshStandardMaterial({ color: 0xd9b355, metalness: 0.85, roughness: 0.3 })
+        );
+        keyRing.rotation.x = Math.PI / 2;
+        doorKeyGroup.add(keyRing);
+
+        const keyBlade = new THREE.Mesh(
+            new THREE.BoxGeometry(0.025, 0.015, 0.14),
+            new THREE.MeshStandardMaterial({ color: 0xd9b355, metalness: 0.85, roughness: 0.3 })
+        );
+        keyBlade.position.set(0, 0, 0.1);
+        doorKeyGroup.add(keyBlade);
+
+        const keyGlow = new THREE.PointLight(0xffdd88, 1.2, 3.0);
+        keyGlow.position.set(0, 0.25, 0);
+        doorKeyGroup.add(keyGlow);
+
+        // Puerta metálica de salida
+        const exitDoor = new THREE.Mesh(
+            new THREE.BoxGeometry(1.3, 2.35, 0.12),
+            new THREE.MeshStandardMaterial({ color: 0x222729, metalness: 0.6, roughness: 0.45 })
+        );
+        exitDoor.position.set(-0.2, 1.175, -5.84);
+        hospitalSceneGroup.add(exitDoor);
+
+        let hospTimer = 0;
+        let hasReadNote = false;
+        let noteOpen = false;
+        let hasDoorKey = false;
+        let chapterEnded = false;
+
+        /* =========================================================================
+         * 6. CONTROLES (POINTER LOCK, WASD, AGARRE)
+         * ========================================================================= */
+        let isLocked = false;
+        let currentYaw = 0;
+        let currentPitch = 0;
+        let targetYaw = 0;
+        let targetPitch = 0;
+
+        const keys = {};
+
+        canvas.addEventListener('click', () => {
+            ensureAudio();
+            if (!isLocked && canvas.requestPointerLock) {
+                canvas.requestPointerLock();
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            isLocked = (document.pointerLockElement === canvas);
+            startPrompt.style.opacity = isLocked ? '0' : '1';
+            hud.classList.toggle('visible', isLocked);
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isLocked || (seqState !== 'explore' && seqState !== 'opening' && seqState !== 'flipping' && seqState !== 'glitch' && seqState !== 'forest_explore' && seqState !== 'hospital_explore')) return;
+            targetYaw -= e.movementX * 0.0022;
+            targetPitch -= e.movementY * 0.0022;
+            targetPitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, targetPitch));
+        });
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (noteOpen && (e.code === 'KeyE' || e.code === 'Escape')) {
+                noteOpen = false;
+                noteOverlay.classList.remove('visible');
+                return;
+            }
+            if (e.code === 'KeyE' || e.code === 'KeyG') {
+                leftHand.grabbing = true;
+                rightHand.grabbing = true;
+                updateGrabUI();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+            if (e.code === 'KeyE' || e.code === 'KeyG') {
+                leftHand.grabbing = false;
+                rightHand.grabbing = false;
+                updateGrabUI();
+            }
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            if (noteOpen) {
+                noteOpen = false;
+                noteOverlay.classList.remove('visible');
+                return;
+            }
+            if (!isLocked) return;
+            if (e.button === 0) leftHand.grabbing = true;
+            if (e.button === 2) rightHand.grabbing = true;
+            updateGrabUI();
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 0) leftHand.grabbing = false;
+            if (e.button === 2) rightHand.grabbing = false;
+            updateGrabUI();
+        });
+
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        function updateGrabUI() {
+            leftStateLabel.textContent = leftHand.grabbing ? 'agarrando' : 'abierta';
+            rightStateLabel.textContent = rightHand.grabbing ? 'agarrando' : 'abierta';
+            crosshair.classList.toggle('active-grab', leftHand.grabbing || rightHand.grabbing);
+        }
+
+        /* =========================================================================
+         * 7. MÁQUINA DE ESTADOS Y BUCLE PRINCIPAL
+         * ========================================================================= */
+        let seqState = 'explore';
+        let flipCount = 0;
+        let flipTimer = 0;
+        let glitchTimer = 0;
+        let cinematicTime = 0;
+        let startAscendPos = new THREE.Vector3();
+        let clockTime = 0;
+        let lastFrameTime = performance.now();
+        let carStateTimer = 0;
+        let driverLookAngle = 0;
+        let forestTimer = 0;
+        let phoneFound = false;
+        let carCountdown = 20.0;
+        let lastBeepSec = 20;
+        let carExploded = false;
+        let explosionShake = 0;
+        let driveEscapeTimer = 0;
+        let ringCount = 0;
+        let lastRingTime = 0;
+        let pitFallSpeed = 0;
+
+        const glitchStrings = ['1#€"&666c', '10#€&6c', '9#€66&c', '1#€"&666c', 'X#€"&666c'];
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+            lastFrameTime = now;
+            clockTime += dt;
+
+            bookGroup.position.y = 1.6 + Math.sin(clockTime * 1.6) * 0.14;
+            const dist = camera.position.distanceTo(bookGroup.position);
+
+            if (seqState === 'explore' || seqState === 'opening' || seqState === 'flipping') {
+                const factor = Math.max(0, Math.min(1, (dist - 3.0) / 17.0));
+                bookLight.intensity = 2.0 + factor * 16.0;
+                const glowSize = 1.8 + factor * 8.5;
+                redGlow.scale.set(glowSize, glowSize, 1);
+            }
+
+            if (seqState === 'explore' || seqState === 'opening' || seqState === 'flipping' || seqState === 'glitch' || seqState === 'speaking') {
+                currentYaw += (targetYaw - currentYaw) * 0.12;
+                currentPitch += (targetPitch - currentPitch) * 0.12;
+                camera.rotation.y = currentYaw;
+                camera.rotation.x = currentPitch;
+
+                if (seqState === 'explore') {
+                    const moveSpeed = 4.2 * dt;
+                    const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+                    const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+
+                    if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, moveSpeed);
+                    if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -moveSpeed);
+                    if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, moveSpeed);
+                    if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -moveSpeed);
+
+                    if (dist < 3.6) {
+                        seqState = 'opening';
+                    }
+                }
+            }
+
+            [leftHand, rightHand].forEach((hand, idx) => {
+                hand.targetCurl = hand.grabbing ? 1 : 0;
+                hand.curl += (hand.targetCurl - hand.curl) * 0.18;
+                applyHandCurl(hand, hand.curl);
+                hand.group.position.y = hand.basePos.y + Math.sin(clockTime * 2.2 + idx) * 0.008;
+            });
+
+            if (seqState === 'opening') {
+                coverPivot.rotation.y -= dt * 2.6;
+                if (coverPivot.rotation.y <= -Math.PI * 0.85) {
+                    coverPivot.rotation.y = -Math.PI * 0.85;
+                    seqState = 'flipping';
+                    flippingPagePivot.visible = true;
+                }
+            }
+
+            if (seqState === 'flipping') {
+                flipTimer += dt * 7.5;
+                flippingPagePivot.rotation.y = -Math.PI * Math.min(flipTimer, 1);
+
+                if (flipTimer >= 1) {
+                    flipTimer = 0;
+                    flipCount += 10;
+                    playPageFlipSound();
+                    updatePageCanvas(String(Math.min(flipCount, 100)), '');
+
+                    if (flipCount >= 100) {
+                        flippingPagePivot.visible = false;
+                        seqState = 'glitch';
+                        glitchTimer = 0;
+                    }
+                }
+            }
+
+            if (seqState === 'glitch') {
+                glitchTimer += dt;
+                if (Math.random() < 0.35) {
+                    const rnd = glitchStrings[Math.floor(Math.random() * glitchStrings.length)];
+                    updatePageCanvas(rnd, 'tal vez te preguntes como llegastes');
+                }
+                if (glitchTimer > 1.8) {
+                    updatePageCanvas('1#€"&666c', 'tal vez te preguntes como llegastes');
+                    seqState = 'speaking';
+                    speakCreepyWhisper('tal vez te preguntes como llegastes', () => {
+                        startAscendPos.copy(camera.position);
+                        riftGroup.position.set(camera.position.x, camera.position.y + 11.5, camera.position.z - 2.2);
+                        cinematicTime = 0;
+                        seqState = 'cinematic';
+                        startAscendSuspense();
+                    });
+                }
+            }
+
+            if (seqState === 'cinematic') {
+                cinematicTime += dt;
+                const totalDuration = 10.0;
+                const t = Math.min(cinematicTime / totalDuration, 1);
+
+                const riftProgress = Math.min(cinematicTime / 3.8, 1);
+                drawRiftFracture(riftProgress);
+                const openScale = 1 + Math.max(0, (cinematicTime - 3.8) / 6.2) * 1.65;
+                riftGroup.scale.set(openScale, openScale, 1);
+                riftLight.intensity = Math.pow(riftProgress, 1.2) * 20.0;
+
+                if (cinematicTime < 3.5) {
+                    const p = cinematicTime / 3.5;
+                    camera.rotation.x += (Math.PI * 0.44 - camera.rotation.x) * (dt * 2.2);
+                    camera.position.y = startAscendPos.y + p * 0.8;
+                } else if (cinematicTime < 7.5) {
+                    const p = (cinematicTime - 3.5) / 4.0;
+                    camera.position.y = startAscendPos.y + 0.8 + p * 7.5;
+
+                    coverPivot.rotation.y += (0 - coverPivot.rotation.y) * (dt * 3.0);
+                    frontCoverMat.map = coverTexIntense;
+                    frontCoverMat.emissiveMap = coverTexIntense;
+                    frontCoverMat.emissiveIntensity = 4.2 + Math.sin(clockTime * 8) * 1.0;
+                    bookLight.intensity = 10.0;
+
+                    camera.lookAt(bookGroup.position);
+                } else {
+                    const p = (cinematicTime - 7.5) / 2.5;
+                    camera.position.y = startAscendPos.y + 8.3 + p * 8.0;
+                    camera.lookAt(bookGroup.position);
+                    whiteoutOverlay.style.opacity = String(Math.min(p * 1.15, 1));
+                }
+
+                if (t >= 1) {
+                    whiteoutOverlay.style.opacity = '1';
+                    stopAscendSuspense();
+                    playFlashbangRinging();
+                    seqState = 'white_hold';
+                    carStateTimer = 0;
+                }
+            }
+
+            // Pausa breve en blanco mientras suena el zumbido de oído, luego transición al coche
+            if (seqState === 'white_hold') {
+                carStateTimer += dt;
+                if (carStateTimer >= 2.8) {
+                    // Ocultar escena anterior y mostrar coche
+                    bookGroup.visible = false;
+                    riftGroup.visible = false;
+                    carSceneGroup.visible = true;
+                    scene.background = new THREE.Color(0x03050a);
+
+                    // Colocar cámara en asiento del copiloto frente al chofer
+                    camera.position.set(0.46, 1.42, 0.05);
+                    camera.rotation.set(0, 0.12, 0);
+                    leftHand.group.position.set(-0.28, -0.34, -0.45);
+                    rightHand.group.position.set(0.28, -0.34, -0.45);
+
+                    carStateTimer = 0;
+                    seqState = 'car_fade_in';
+                }
+            }
+
+            // Movimiento constante de carretera y postes en todas las fases del coche
+            if (carSceneGroup.visible) {
+                const isFastDrive = (seqState === 'escape_drive_ring' || seqState === 'escape_drive_call' || seqState === 'escape_drive_split');
+                const roadSpeed = (isFastDrive ? 34 : 16) * dt;
+                roadLines.forEach((line) => {
+                    line.position.z += roadSpeed;
+                    if (line.position.z > 6) line.position.z -= 14 * 6.5;
+                });
+                sidePosts.forEach((post) => {
+                    post.position.z += roadSpeed;
+                    if (post.position.z > 6) post.position.z -= 12 * 8.5;
+                });
+                // Ligera vibración realista del motor
+                steeringWheel.rotation.z = Math.sin(clockTime * (isFastDrive ? 4.5 : 1.4)) * (isFastDrive ? 0.08 : 0.04);
+            }
+
+            // Desvanecer el destello blanco al entrar al coche
+            if (seqState === 'car_fade_in') {
+                carStateTimer += dt;
+                const op = Math.max(0, 1 - carStateTimer / 2.2);
+                whiteoutOverlay.style.opacity = String(op);
+
+                if (carStateTimer >= 2.2) {
+                    whiteoutOverlay.style.opacity = '0';
+                    const line = 'vamos a llegar a un pueblo, ya hace años que no visitamos este pueblo, tal vez te preguntes como llegaste hasta aqui, y eso, yo no te lo puedo decir, tu lo tienes que decidir';
+                    subtitleBox.textContent = `"${line}"`;
+                    subtitleBox.style.opacity = '1';
+                    seqState = 'car_speaking';
+
+                    speakCreepyWhisper(line, () => {
+                        subtitleBox.style.opacity = '0';
+                        carStateTimer = 0;
+                        seqState = 'car_driver_turn';
+                        startCarHorrorSuspense();
+                    });
+                }
+            }
+
+            // El chofer se voltea mostrando sus ojos rojos mientras la vista tiembla y se oscurece
+            if (seqState === 'car_driver_turn') {
+                carStateTimer += dt;
+                // Voltea suavemente hacia la derecha (donde está el jugador)
+                driverLookAngle = Math.min(driverLookAngle + dt * 1.25, 1.32);
+                driverHeadPivot.rotation.y = -driverLookAngle;
+
+                // Enciende los ojos rojos intensos
+                driverEyeMat.color.setHex(0xff1a1a);
+                driverRedGlow.intensity = Math.min(carStateTimer * 4.5, 6.0);
+
+                // Cámara gira ligeramente hacia el chofer y empieza a temblar
+                const shakeAmount = Math.min(carStateTimer * 0.012, 0.055);
+                camera.rotation.y = 0.12 + Math.min(carStateTimer * 0.18, 0.35) + (Math.random() - 0.5) * shakeAmount;
+                camera.rotation.x = (Math.random() - 0.5) * shakeAmount;
+
+                // Cierre progresivo de la vista hasta oscurecer por completo
+                const closeProgress = Math.min(carStateTimer / 5.5, 1);
+                blackoutVignette.style.opacity = String(closeProgress);
+                if (closeProgress > 0.72) {
+                    const fadeAll = (closeProgress - 0.72) / 0.28;
+                    blackoutVignette.style.background = `radial-gradient(circle, rgba(0,0,0,${fadeAll}) 0%, rgba(0,0,0,1) 60%)`;
+                }
+
+                if (closeProgress >= 1) {
+                    seqState = 'car_end';
+                    carStateTimer = 0;
+                }
+            }
+
+            // Silencio profundo y transición al bosque oscuro
+            if (seqState === 'car_end') {
+                carStateTimer += dt;
+                if (carStateTimer >= 2.2) {
+                    // Detener cualquier audio previo para un silencio total
+                    stopAscendSuspense();
+                    if (audioCtx) {
+                        try { audioCtx.suspend(); } catch (e) {}
+                    }
+                    carSceneGroup.visible = false;
+                    forestSceneGroup.visible = true;
+                    scene.background = new THREE.Color(0x040608);
+                    scene.fog = new THREE.FogExp2(0x040608, 0.055);
+
+                    // Despertar en el suelo mirando hacia el coche estrellado
+                    camera.position.set(0, 0.35, 1.2);
+                    currentYaw = 0;
+                    targetYaw = 0;
+                    currentPitch = 0.08;
+                    targetPitch = 0.08;
+                    camera.rotation.set(currentPitch, currentYaw, 0.18);
+
+                    forestTimer = 0;
+                    seqState = 'forest_wake';
+                }
+            }
+
+            // Despertar lentamente del suelo viendo el coche estrellado y el aceite/fuego
+            if (seqState === 'forest_wake') {
+                forestTimer += dt;
+                const openOp = Math.max(0, 1 - forestTimer / 3.2);
+                blackoutVignette.style.opacity = String(openOp);
+                // Recupera la verticalidad lentamente como si abriera los ojos y se incorporara un poco
+                camera.position.y = 0.35 + Math.min(forestTimer / 4.0, 1) * 1.15;
+                camera.rotation.z = 0.18 * (1 - Math.min(forestTimer / 3.5, 1));
+
+                if (forestTimer >= 3.2) {
+                    blackoutVignette.style.opacity = '0';
+                    seqState = 'forest_explore';
+                    startFireAudio();
+                    missionHUD.classList.add('visible');
+                }
+            }
+
+            // Exploración libre en el bosque oscuro con el coche en llamas, tirando aceite y contador de 20s
+            if (seqState === 'forest_explore') {
+                currentYaw += (targetYaw - currentYaw) * 0.12;
+                currentPitch += (targetPitch - currentPitch) * 0.12;
+                camera.rotation.y = currentYaw;
+                camera.rotation.x = currentPitch;
+                camera.rotation.z = 0;
+
+                if (explosionShake > 0) {
+                    camera.rotation.x += (Math.random() - 0.5) * explosionShake;
+                    camera.rotation.y += (Math.random() - 0.5) * explosionShake;
+                    explosionShake = Math.max(0, explosionShake - dt * 0.12);
+                }
+
+                const moveSpeed = 3.4 * dt;
+                const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+                const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+
+                if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, moveSpeed);
+                if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -moveSpeed);
+                if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, moveSpeed);
+                if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -moveSpeed);
+
+                if (!phoneFound && !carExploded) {
+                    carCountdown = Math.max(0, carCountdown - dt);
+                    timerValue.textContent = carCountdown.toFixed(1);
+
+                    const secInt = Math.ceil(carCountdown);
+                    if (secInt < lastBeepSec && secInt > 0) {
+                        lastBeepSec = secInt;
+                        playCountdownBeep(secInt <= 5);
+                    }
+
+                    const phoneWorldPos = new THREE.Vector3();
+                    phoneGroup.getWorldPosition(phoneWorldPos);
+                    const distToPhone = camera.position.distanceTo(phoneWorldPos);
+
+                    if (distToPhone < 2.9) {
+                        interactPrompt.classList.add('visible');
+                        if (leftHand.grabbing || rightHand.grabbing || keys['KeyE']) {
+                            phoneFound = true;
+                            phoneGroup.visible = false;
+                            interactPrompt.classList.remove('visible');
+                            missionHUD.classList.remove('visible');
+                            tasksPanel.classList.add('visible');
+                            updateTasksUI();
+                            subtitleBox.textContent = '¡Agarraste el teléfono! Ahora busca el extintor y la llave para reparar el coche.';
+                            subtitleBox.style.opacity = '1';
+                            setTimeout(() => { subtitleBox.style.opacity = '0'; }, 4000);
+                        }
+                    } else {
+                        interactPrompt.classList.remove('visible');
+                    }
+
+                    if (carCountdown <= 0) {
+                        carExploded = true;
+                        explosionTime = 0;
+                        interactPrompt.classList.remove('visible');
+                        missionHUD.classList.remove('visible');
+                        stopFireAudio();
+                        playCarExplosionSound();
+                        explosionShake = 0.28;
+                        fireLight.intensity = 22.0;
+                        explosionBall.visible = true;
+                        explosionBall.scale.set(1, 1, 1);
+                        explosionBall.material.opacity = 0.95;
+                        whiteoutOverlay.style.background = '#ff9944';
+                        whiteoutOverlay.style.opacity = '0.88';
+                        setTimeout(() => {
+                            whiteoutOverlay.style.opacity = '0';
+                            whiteoutOverlay.style.background = '#ffffff';
+                        }, 320);
+                        subtitleBox.textContent = '¡BOOM! El coche explotó con el teléfono dentro...';
+                        subtitleBox.style.opacity = '1';
+                    }
+                } else if (phoneFound && !escapedForest) {
+                    const actionPressed = leftHand.grabbing || rightHand.grabbing || keys['KeyE'];
+                    let promptText = '';
+
+                    const extPos = new THREE.Vector3();
+                    extinguisherGroup.getWorldPosition(extPos);
+                    const wrenchPos = new THREE.Vector3();
+                    wrenchGroup.getWorldPosition(wrenchPos);
+                    const hoodPos = new THREE.Vector3();
+                    carHood.getWorldPosition(hoodPos);
+                    const driverDoorPos = new THREE.Vector3();
+                    openDoor.getWorldPosition(driverDoorPos);
+
+                    if (!hasExtinguisher && camera.position.distanceTo(extPos) < 2.6) {
+                        promptText = 'Clic o <strong>E</strong> para recoger el extintor';
+                        if (actionPressed) {
+                            hasExtinguisher = true;
+                            extinguisherGroup.visible = false;
+                            updateTasksUI();
+                            playPageFlipSound();
+                            subtitleBox.textContent = 'Tienes el extintor. Ve al capó para apagar el fuego.';
+                            subtitleBox.style.opacity = '1';
+                            setTimeout(() => { subtitleBox.style.opacity = '0'; }, 2800);
+                        }
+                    } else if (!hasWrench && camera.position.distanceTo(wrenchPos) < 2.6) {
+                        promptText = 'Clic o <strong>E</strong> para recoger la llave inglesa';
+                        if (actionPressed) {
+                            hasWrench = true;
+                            wrenchGroup.visible = false;
+                            updateTasksUI();
+                            playRepairSound();
+                            subtitleBox.textContent = 'Tienes la llave inglesa.';
+                            subtitleBox.style.opacity = '1';
+                            setTimeout(() => { subtitleBox.style.opacity = '0'; }, 2400);
+                        }
+                    } else if (camera.position.distanceTo(hoodPos) < 3.0) {
+                        if (!fireExtinguished) {
+                            if (hasExtinguisher) {
+                                promptText = 'Clic o <strong>E</strong> para apagar el fuego con el extintor';
+                                if (actionPressed) {
+                                    fireExtinguished = true;
+                                    stopFireAudio();
+                                    playExtinguisherSound();
+                                    fireLight.intensity = 0;
+                                    fireParticles.forEach((p) => { p.visible = false; });
+                                    updateTasksUI();
+                                    subtitleBox.textContent = 'Fuego apagado. Ahora repara el motor con la llave inglesa.';
+                                    subtitleBox.style.opacity = '1';
+                                    setTimeout(() => { subtitleBox.style.opacity = '0'; }, 3000);
+                                }
+                            } else {
+                                promptText = 'Necesitas el extintor rojo para apagar el fuego';
+                            }
+                        } else if (!engineRepaired) {
+                            if (hasWrench) {
+                                promptText = 'Clic o <strong>E</strong> para reparar el motor';
+                                if (actionPressed) {
+                                    engineRepaired = true;
+                                    playRepairSound();
+                                    updateTasksUI();
+                                    subtitleBox.textContent = '¡Motor reparado! Ve a la puerta del chofer para irte.';
+                                    subtitleBox.style.opacity = '1';
+                                    setTimeout(() => { subtitleBox.style.opacity = '0'; }, 3200);
+                                }
+                            } else {
+                                promptText = 'Necesitas la llave inglesa para reparar el motor';
+                            }
+                        }
+                    } else if (engineRepaired && camera.position.distanceTo(driverDoorPos) < 2.8) {
+                        promptText = 'Clic o <strong>E</strong> para arrancar el coche e irte';
+                        if (actionPressed) {
+                            escapedForest = true;
+                            updateTasksUI();
+                            playEngineStartSound();
+                            interactPrompt.classList.remove('visible');
+                            tasksPanel.classList.remove('visible');
+                            subtitleBox.textContent = 'El motor ruge... ¡lograste salir del bosque!';
+                            subtitleBox.style.opacity = '1';
+                            blackoutVignette.style.background = 'radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 100%)';
+                            blackoutVignette.style.transition = 'opacity 2.2s ease';
+                            blackoutVignette.style.opacity = '1';
+                            driveEscapeTimer = 0;
+                            seqState = 'escape_to_drive';
+                        }
+                    }
+
+                    if (promptText) {
+                        interactPrompt.innerHTML = promptText;
+                        interactPrompt.classList.add('visible');
+                    } else {
+                        interactPrompt.classList.remove('visible');
+                    }
+                }
+            }
+
+            // Transición a la escena final: conduciendo rápido y llamando a tu madre
+            if (seqState === 'escape_to_drive') {
+                driveEscapeTimer += dt;
+                if (driveEscapeTimer >= 2.6) {
+                    forestSceneGroup.visible = false;
+                    carSceneGroup.visible = true;
+                    driverGroup.visible = false; // Ahora conduces tú solo
+                    handPhoneGroup.visible = true;
+                    updateHandPhoneScreen('Mamá', 'Llamando...', '#0b1926');
+                    scene.background = new THREE.Color(0x03050a);
+                    scene.fog = new THREE.FogExp2(0x03050a, 0.025);
+
+                    camera.position.set(-0.46, 1.42, 0.08);
+                    camera.rotation.set(0, 0, 0);
+                    leftHand.group.position.set(-0.22, -0.26, -0.42);
+                    rightHand.group.position.set(0.24, -0.18, -0.38);
+
+                    blackoutVignette.style.transition = 'opacity 1.2s ease';
+                    blackoutVignette.style.opacity = '0';
+                    subtitleBox.style.opacity = '0';
+
+                    driveEscapeTimer = 0;
+                    ringCount = 0;
+                    lastRingTime = -1;
+                    seqState = 'escape_drive_ring';
+                }
+            }
+
+            // Sonido de llamada a tu madre mientras conduces rápido
+            if (seqState === 'escape_drive_ring') {
+                driveEscapeTimer += dt;
+                camera.rotation.z = Math.sin(clockTime * 7) * 0.012;
+                if (driveEscapeTimer - lastRingTime >= 1.5 && ringCount < 2) {
+                    lastRingTime = driveEscapeTimer;
+                    ringCount++;
+                    playPhoneRingSound();
+                }
+                if (driveEscapeTimer >= 3.2) {
+                    updateHandPhoneScreen('Mamá', '00:01', '#1a0707');
+                    const villainLine = 'ah, con que queriendo pedir ayuda, me temia que fueras alguien tramposo, por ello...Recibiras un castigo';
+                    subtitleBox.textContent = `"${villainLine}"`;
+                    subtitleBox.style.opacity = '1';
+                    seqState = 'escape_drive_call';
+                    speakCreepyWhisper(villainLine, () => {
+                        subtitleBox.style.opacity = '0';
+                        updateHandPhoneScreen('SIN SEÑAL', 'ERROR', '#000000');
+                        roadPit.visible = true;
+                        roadPit.position.z = -38;
+                        driveEscapeTimer = 0;
+                        playBrakeFailSound();
+                        seqState = 'escape_drive_split';
+                    });
+                }
+            }
+
+            // El suelo de la calle se parte en dos, fallan los frenos y caes al pozo con el coche
+            if (seqState === 'escape_drive_split') {
+                driveEscapeTimer += dt;
+                roadPit.scale.y = Math.min(driveEscapeTimer * 1.4, 1.8);
+                roadPit.position.z += 30 * dt;
+                camera.rotation.x = Math.sin(clockTime * 30) * 0.025;
+                camera.rotation.y = Math.sin(clockTime * 24) * 0.02;
+
+                if (roadPit.position.z >= -4.5) {
+                    subtitleBox.textContent = '¡Los frenos no responden...!';
+                    subtitleBox.style.opacity = '1';
+                    pitFallSpeed = 0;
+                    driveEscapeTimer = 0;
+                    seqState = 'escape_pit_fall';
+                }
+            }
+
+            // Caída libre al pozo oscuro y oscurecimiento final con monitor cardíaco
+            if (seqState === 'escape_pit_fall') {
+                driveEscapeTimer += dt;
+                pitFallSpeed += 18 * dt;
+                camera.position.y -= pitFallSpeed * dt;
+                camera.rotation.x = Math.min(camera.rotation.x + dt * 0.9, 0.85);
+                camera.rotation.z += dt * 0.45;
+
+                const fade = Math.min(driveEscapeTimer / 1.8, 1);
+                blackoutVignette.style.background = `radial-gradient(circle, rgba(0,0,0,${fade}) 0%, rgba(0,0,0,1) 100%)`;
+                blackoutVignette.style.opacity = '1';
+
+                if (driveEscapeTimer >= 1.9) {
+                    subtitleBox.style.opacity = '0';
+                    handPhoneGroup.visible = false;
+                    startHeartMonitorSound();
+                    hospTimer = 0;
+                    seqState = 'heart_monitor_end';
+                }
+            }
+
+            // Pausa en negro con monitor cardíaco antes de despertar en la Sala 104
+            if (seqState === 'heart_monitor_end') {
+                hospTimer += dt;
+                if (hospTimer >= 4.2) {
+                    carSceneGroup.visible = false;
+                    hospitalSceneGroup.visible = true;
+                    scene.background = new THREE.Color(0x090c0e);
+                    scene.fog = new THREE.FogExp2(0x090c0e, 0.075);
+
+                    camera.position.set(-2.2, 1.48, 1.5);
+                    currentYaw = -0.35;
+                    targetYaw = -0.35;
+                    currentPitch = 0.0;
+                    targetPitch = 0.0;
+                    camera.rotation.set(0, -0.35, 0);
+
+                    leftHand.group.position.set(-0.34, -0.28, -0.52);
+                    rightHand.group.position.set(0.34, -0.28, -0.52);
+
+                    blackoutVignette.style.transition = 'opacity 2.2s ease';
+                    blackoutVignette.style.opacity = '0';
+                    hospTimer = 0;
+                    seqState = 'hospital_explore';
+                    subtitleBox.textContent = 'Despiertas en la Sala 104... busca la nota junto a la camilla y una llave para salir.';
+                    subtitleBox.style.opacity = '1';
+                    setTimeout(() => { subtitleBox.style.opacity = '0'; }, 4800);
+                }
+            }
+
+            // Exploración libre en el Hospital Abandonado (Capítulo 1 - Sala 104)
+            if (seqState === 'hospital_explore' && !chapterEnded) {
+                // Parpadeo inquietante de la luz fluorescente
+                hospFluorescent.intensity = Math.random() > 0.94 ? 0.35 : 2.1 + Math.sin(clockTime * 3) * 0.15;
+
+                if (!noteOpen) {
+                    currentYaw += (targetYaw - currentYaw) * 0.12;
+                    currentPitch += (targetPitch - currentPitch) * 0.12;
+                    camera.rotation.y = currentYaw;
+                    camera.rotation.x = currentPitch;
+                    camera.rotation.z = 0;
+
+                    const moveSpeed = 3.2 * dt;
+                    const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+                    const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), currentYaw);
+
+                    if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, moveSpeed);
+                    if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -moveSpeed);
+                    if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, moveSpeed);
+                    if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -moveSpeed);
+
+                    // Límites dentro de la habitación
+                    camera.position.x = Math.max(-4.3, Math.min(4.3, camera.position.x));
+                    camera.position.z = Math.max(-5.2, Math.min(5.2, camera.position.z));
+                }
+
+                const actionPressed = leftHand.grabbing || rightHand.grabbing || keys['KeyE'];
+                let promptText = '';
+
+                if (camera.position.distanceTo(noteMesh.position) < 2.2) {
+                    promptText = 'Clic o <strong>E</strong> para leer el expediente';
+                    if (actionPressed && !noteOpen) {
+                        noteOpen = true;
+                        hasReadNote = true;
+                        noteOverlay.classList.add('visible');
+                        playPageFlipSound();
+                    }
+                } else if (!hasDoorKey && camera.position.distanceTo(doorKeyGroup.position) < 2.4) {
+                    promptText = 'Clic o <strong>E</strong> para recoger la llave de la sala';
+                    if (actionPressed) {
+                        hasDoorKey = true;
+                        doorKeyGroup.visible = false;
+                        playRepairSound();
+                        subtitleBox.textContent = 'Tienes la llave de la puerta de salida.';
+                        subtitleBox.style.opacity = '1';
+                        setTimeout(() => { subtitleBox.style.opacity = '0'; }, 2800);
+                    }
+                } else if (camera.position.distanceTo(exitDoor.position) < 2.5) {
+                    if (hasDoorKey) {
+                        promptText = 'Clic o <strong>E</strong> para abrir la puerta y salir';
+                        if (actionPressed) {
+                            chapterEnded = true;
+                            interactPrompt.classList.remove('visible');
+                            stopHeartMonitorSound();
+                            playEngineStartSound();
+                            speakCreepyWhisper('esto apenas comienza', () => {
+                                chapterEndScreen.classList.add('visible');
+                            });
+                            setTimeout(() => {
+                                chapterEndScreen.classList.add('visible');
+                            }, 2200);
+                        }
+                    } else {
+                        promptText = 'La puerta está cerrada con llave... busca en el escritorio del fondo.';
+                    }
+                }
+
+                if (promptText && !noteOpen) {
+                    interactPrompt.innerHTML = promptText;
+                    interactPrompt.classList.add('visible');
+                } else {
+                    interactPrompt.classList.remove('visible');
+                }
+            }
+
+            // Animación del fuego y el aceite derramándose cuando el bosque está activo
+            if (forestSceneGroup.visible && !fireExtinguished) {
+                const spread = Math.min(forestTimer * 0.22 + 0.25, 1.35);
+                oilPuddle.scale.set(spread, spread * 1.15, 1);
+
+                const fireRamp = Math.min(forestTimer / 2.5, 1);
+                const baseFire = carExploded ? 6.5 : 2.6;
+                fireLight.intensity = fireRamp * (baseFire + Math.sin(clockTime * 14) * 1.1 + Math.cos(clockTime * 23) * 0.6);
+
+                if (carExploded) {
+                    explosionTime += dt;
+                    const ballScale = 1 + explosionTime * 9.0;
+                    explosionBall.scale.set(ballScale, ballScale * 0.85, ballScale);
+                    explosionBall.material.opacity = Math.max(0, 0.95 - explosionTime * 0.65);
+                    if (explosionBall.material.opacity <= 0.01) {
+                        explosionBall.visible = false;
+                    }
+                }
+
+                fireParticles.forEach((p) => {
+                    p.visible = fireRamp > 0.15;
+                    p.position.y += dt * p.userData.speed * (carExploded ? 1.8 : 1.0);
+                    const s = Math.max(0.2, (carExploded ? 1.9 : 1.15) - (p.position.y - 0.4) * 0.65);
+                    p.scale.set(s, s * 1.35, s);
+                    if (p.position.y > (carExploded ? 3.2 : 1.85)) {
+                        p.position.y = 0.42;
+                        p.position.x = (Math.random() - 0.5) * (carExploded ? 1.9 : 0.9);
+                        p.position.z = (carExploded ? -0.6 : -1.4) + (Math.random() - 0.5) * (carExploded ? 1.8 : 0.7);
+                    }
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function () {
+            animate(performance.now());
+        };
+    </script>
+</body>
+</html>
